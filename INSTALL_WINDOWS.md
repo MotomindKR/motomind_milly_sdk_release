@@ -2,6 +2,8 @@
 
 Windows 11에서 Milly Python SDK 1.2.0 베타 1을 설치합니다. **CPython 3.10~3.14 x64**를 사용할 수 있습니다. Python 설치가 필요하면 지원 버전의 **Windows installer (64-bit)**를 선택하고 Python을 PATH에 추가하세요. 명령은 release 루트의 CMD, PowerShell, VS Code 터미널에서 실행합니다. [Python Windows 다운로드](https://www.python.org/downloads/windows/)
 
+Milly ROS2 인터페이스는 Linux 전용입니다. Windows에서는 Python SDK를 사용합니다.
+
 Git으로 받을 때 Git이 설치되어 있지 않다면 먼저 설치합니다.
 
 ```cmd
@@ -72,6 +74,16 @@ USB 연결 전후에 포트 목록을 비교하세요. 새로 나타난 COM 번�
 ## CAN 연결
 
 제어 프로그램을 종료한 뒤 USB-CAN 어댑터를 연결합니다. 장치 관리자에서 어댑터가 WinUSB로 연결됐는지 확인하세요.
+
+SDK가 인식한 USB-CAN 포트를 확인합니다.
+
+```cmd
+python -c "from motomind_milly.identity import list_can_interfaces; print(list_can_interfaces())"
+```
+
+포트 한 개를 인식하면 `['can0']`이 표시됩니다. `[]` 또는 `no gs_usb channel named can0`가 나오면 USB 연결과 WinUSB 드라이버를 확인하세요.
+
+제품 ID 조회 중 SDK가 USB-CAN 채널을 **1 Mbps**로 설정하고 시작합니다. 조회가 끝나면 채널을 닫으며, 제어 프로그램이 연결할 때 다시 시작합니다.
 
 ```cmd
 python examples/python/discover_robots.py

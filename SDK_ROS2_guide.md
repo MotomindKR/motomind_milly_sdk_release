@@ -1,6 +1,7 @@
 # ROS2 가이드
 
 Ubuntu 22.04 / x86_64 / Humble / Python 3.10 지원. Jazzy는 지원 예정입니다.
+Milly ROS2 인터페이스는 Linux 전용입니다. Windows에서는 [Python SDK](INSTALL_WINDOWS.md)를 사용하세요.
 명령은 **release 루트** 기준입니다. `MILLY_ABCD`를 실제 제품 ID로 바꾸세요.
 같은 로봇에는 제어 프로그램 하나만 실행하세요. move_j·move_p·MIT는 충돌 검사를 하지 않습니다.
 

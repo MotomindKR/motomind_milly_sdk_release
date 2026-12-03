@@ -15,6 +15,8 @@ Milly 6축 팔과 그리퍼를 Python 또는 ROS2로 제어합니다.
 | ROS2 Humble | Ubuntu 22.04 / x86_64 | 3.10 | 지원 |
 | ROS2 Jazzy | Ubuntu 24.04 / x86_64 | 3.12 | 지원 예정 |
 
+Milly ROS2 인터페이스는 Linux 전용입니다.
+
 ## 시작하기
 
 | 원하는 작업 | 안내 |
