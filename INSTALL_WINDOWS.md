@@ -1,6 +1,6 @@
 # Windows 설치
 
-Windows 11에서 Milly Python SDK 1.2.0 베타 1을 설치합니다. 먼저 **CPython 3.13 x64**를 설치하고 Python을 PATH에 추가하세요. Apple Silicon의 UTM Windows에서도 x64 Python을 사용합니다. SDK 설치와 예제 명령은 release 루트의 CMD, PowerShell, VS Code 터미널에서 실행합니다. [Python Windows 다운로드](https://www.python.org/downloads/windows/) · [Windows의 x64 앱 실행](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation)
+Windows 11에서 Milly Python SDK 1.2.0 베타 1을 설치합니다. Python 3.13의 **Windows installer (64-bit)**를 선택해 설치하고 Python을 PATH에 추가하세요. SDK 설치와 예제 명령은 release 루트의 CMD, PowerShell, VS Code 터미널에서 실행합니다. [Python Windows 다운로드](https://www.python.org/downloads/windows/)
 
 Git으로 받을 때 Git이 설치되어 있지 않다면 먼저 설치합니다.
 
@@ -20,6 +20,14 @@ git lfs pull
 압축 파일을 사용할 때는 모델 파일이 포함된 배포 bundle을 받으세요.
 
 ## Python SDK
+
+설치 전에 현재 터미널의 Python을 확인하세요.
+
+```cmd
+python -c "import sys, sysconfig; print(sys.version.split()[0], sysconfig.get_platform())"
+```
+
+`3.13.x win-amd64`가 표시되면 아래 설치 명령을 실행하세요. 다른 값이 표시되면 `py -0p`로 설치된 Python을 확인하고, Python 3.13 x64를 선택하세요.
 
 ```cmd
 python -m pip install --user -r requirements-windows.txt
