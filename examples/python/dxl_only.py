@@ -7,7 +7,7 @@ from _teaching import parser, session, setup
 
 def run_device(dev, controller, *, rate_hz=30., duration=None, confirm=input):
     with session(dev):
-        print('Models:', dev.models)
+        print('DXL IDs:', ', '.join(map(str, dev.ids)))
         print('Torque axes:', controller.ids)
         confirm('Support the teaching device. Enter to enable DXL torque; Ctrl+C to cancel: ')
         controller.enable()

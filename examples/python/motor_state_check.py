@@ -6,13 +6,12 @@ enables the motors: open the CAN bus, enable, print live feedback for a few
 seconds, then shut down (normal damping ramps to zero over 10 seconds).
 Support or park the arm throughout shutdown.
 
-Prereqs (bring up the CAN interface; bitrate must match the motors):
-  sudo ip link set can0 up type can bitrate 1000000
+Follow the CAN setup instructions in the installation guide for your OS first.
 
 Usage:
-  python examples/python/motor_state_check.py --product-id MILLY_A1B2             # enables motors; feedback display
-  python examples/python/motor_state_check.py --product-id MILLY_A1B2 --duration 10
-  python examples/python/motor_state_check.py --product-id MILLY_A1B2 --motor-ids 1 3
+  python examples/python/motor_state_check.py --product-id MILLY_ABCD             # enables motors; feedback display
+  python examples/python/motor_state_check.py --product-id MILLY_ABCD --duration 10
+  python examples/python/motor_state_check.py --product-id MILLY_ABCD --motor-ids 1 3
 """
 
 from __future__ import annotations

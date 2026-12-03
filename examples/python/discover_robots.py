@@ -5,11 +5,10 @@ Run this FIRST on a new setup: it finds the ID stamped on your arm (e.g.
 MILLY_ABCD) that every other example passes to create_arm(). It probes the CAN
 buses for the ID board and reads the product ID off it — no motor enable or motion command is sent.
 
-  .venv/bin/python examples/python/discover_robots.py
-  .venv/bin/python examples/python/discover_robots.py --interface can0
+  python examples/python/discover_robots.py
+  python examples/python/discover_robots.py --interface can0
 
-Equivalent CLI: `.venv/bin/motomind-milly-robots`. Bring the bus up first:
-  sudo ip link set can0 up type can bitrate 1000000
+Follow the CAN setup instructions in the installation guide for your OS first.
 """
 
 from __future__ import annotations
@@ -26,8 +25,7 @@ def main() -> int:
     args = ap.parse_args()
     robots = mm.list_robots(args.interface or ["can0"])   # can0 by default; --interface to override
     if not robots:
-        print("no robots found — is the bus up (sudo ip link set can0 up type can "
-              "bitrate 1000000) and the ID board powered?")
+        print("no robots found — check CAN setup and the ID board power.")
         return 1
     for r in robots:
         print(f"  {r.name or '(no product id programmed)'}  on {r.interface}")

@@ -2,6 +2,13 @@
 
 사용자에게 영향을 주는 변경 사항을 최신 버전부터 기록합니다.
 
+## 1.2.0
+
+- Windows 11용 Python SDK와 USB-CAN 연결을 베타로 제공합니다. 통합 wheel은 CPython 3.10~3.14 x64를 지원합니다.
+- Windows와 Linux에서 같은 Python 예제를 사용합니다. 설치와 교시장치 포트 확인 방법은 운영체제별 문서에 있습니다.
+- 교시장치 단독 예제의 시작 출력에는 DXL ID를 표시합니다.
+- Windows에서도 `camera_preview.py`로 USB 카메라를 번호로 선택해 영상을 확인할 수 있습니다.
+
 ## 1.1.4
 
 - 메인 README의 중복 안내·관절 범위 표를 정리하고 GitBook 아래에 Notion 문서 링크를 추가했습니다.

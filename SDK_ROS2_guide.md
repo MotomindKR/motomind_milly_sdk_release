@@ -1,6 +1,7 @@
 # ROS2 가이드
 
 Ubuntu 22.04 / x86_64 / Humble / Python 3.10 지원. Jazzy는 지원 예정입니다.
+Milly ROS2 인터페이스는 Linux 전용입니다. Windows에서는 [Python SDK](INSTALL_WINDOWS.md)를 사용하세요.
 명령은 **release 루트** 기준입니다. `MILLY_ABCD`를 실제 제품 ID로 바꾸세요.
 같은 로봇에는 제어 프로그램 하나만 실행하세요. move_j·move_p·MIT는 충돌 검사를 하지 않습니다.
 
@@ -11,13 +12,13 @@ Ubuntu 22.04 / x86_64 / Humble / Python 3.10 지원. Jazzy는 지원 예정입�
 ROS Humble이 설치된 Ubuntu 22.04의 새 Bash 터미널에서 진행합니다.
 Humble이 없다면 [공식 Ubuntu 설치 안내](https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html)를 먼저 따르세요.
 Python SDK용 venv·Conda는 활성화하지 않습니다. Git으로 받았다면 먼저
-[Git LFS 모델 다운로드](INSTALL.md)를 완료하세요.
+[Git LFS 모델 다운로드](INSTALL_LINUX_AMD64.md)를 완료하세요.
 
 ```bash
 bash scripts/setup_ros_humble.sh
 ```
 
-결과: SDK 설치 → ROS 빌드 → 설치 검사. [CAN 설정](INSTALL.md#can-연결)
+결과: SDK 설치 → ROS 빌드 → 설치 검사. [CAN 설정](INSTALL_LINUX_AMD64.md#can-연결)
 
 제품 ID 확인 — CAN 설정 후, 드라이버 실행 전:
 

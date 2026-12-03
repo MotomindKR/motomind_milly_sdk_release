@@ -15,6 +15,10 @@ import yaml
 LOCAL_ONLY_NAMES = {'.milly-sdk-examples-generated', '.milly-sdk-ros-generated', 'RELEASE_REVIEW.md'}
 LOCAL_BUILD_DIRS = {'.git', '.venv', '.venv_ci', '.venv_ros', 'build', 'install',
                     'log', 'logs', '__pycache__', '.pytest_cache'}
+WINDOWS_ABIS = tuple(f'cp3{minor}' for minor in range(10, 15))
+WINDOWS_WHEEL_TAG = f"{'.'.join(WINDOWS_ABIS)}-{'.'.join(WINDOWS_ABIS)}-win_amd64"
+WINDOWS_EXTENSIONS = tuple(f'.{abi}-win_amd64.pyd' for abi in WINDOWS_ABIS)
+WINDOWS_PYTHON = '>=3.10,<3.15'
 TRACKING_NAME = re.compile(
     r'^(?:tracking_|test_tracking_|setup_tracking_dev(?:[._-]|$)|milly[-_]tracking(?:[._-]|$)'
     r'|(?:ik_preview|dev_gravity)(?:[._-]|$))',
@@ -40,7 +44,7 @@ def verify_no_tracking_tree(root):
                                  for name in (*directories, *files))
 
 
-def verify_compiled_wheel(names, prefix):
+def verify_compiled_wheel(names, prefix, extensions=('.so',)):
     verify_no_tracking_paths(names)
     launchers = {'identity', 'monitor', '_isolated_model', '_position_gui_process'}
     allowed = {'__init__.py'} if prefix == 'motomind_milly/' else set()
@@ -48,17 +52,57 @@ def verify_compiled_wheel(names, prefix):
         allowed.update(name+'.py' for name in launchers)
     sources = {n[len(prefix):] for n in names if n.startswith(prefix) and n.endswith('.py')}
     assert sources == allowed, f'implementation source leaked or facade missing: {sources}'
-    assert not any(n.endswith(('.c', '.cpp', '.h', '.hpp', '.a', '.pyc', '.pyx')) for n in names), 'build source/artifact leaked'
+    assert not any(n.endswith(('.c', '.cpp', '.h', '.hpp', '.a', '.pyc', '.pyx',
+                              '.lib', '.obj', '.exp', '.pdb')) for n in names), 'build source/artifact leaked'
     modules = ('_core', '_sdk', 'gravity_comp', '_motion_gravity', 'mode_supervisor', 'motion', 'profile',
                '_worker_rpc', *('_compiled_'+n for n in launchers)) if prefix == 'motomind_milly/' else ('__init__', 'calibration')
     for name in modules:
-        assert any(n.startswith(prefix+name+'.') and n.endswith('.so') for n in names), f'missing compiled module: {name}'
+        for extension in extensions:
+            assert any(n.startswith(prefix+name+'.') and n.endswith(extension) for n in names), (
+                f'missing compiled module: {name} ({extension})')
+
+
+def verify_windows_tags(archive, info):
+    header = next(name for name in archive.namelist() if name.endswith('.dist-info/WHEEL'))
+    metadata = BytesParser().parsebytes(archive.read(header))
+    # Compressed wheel tags expand to a Cartesian product. Each supported CPython
+    # runtime picks the pair matching its own interpreter and ABI.
+    expected = {f'{interpreter}-{abi}-win_amd64'
+                for interpreter in WINDOWS_ABIS for abi in WINDOWS_ABIS}
+    assert set(metadata.get_all('Tag', [])) == expected, 'Windows wheel tags differ from supported Python versions'
+    assert info['Requires-Python'] == WINDOWS_PYTHON, 'Windows wheel Python bounds differ from supported Python versions'
+
+
+def inspect_windows_requirements(root, artifacts):
+    folder = root/'dist/windows_x86_64'
+    wheels = sorted(folder.glob('pin-*.whl'))
+    assert len(wheels) == 1, 'expected one Windows Pinocchio wheel'
+    pin = wheels[0]
+    with ZipFile(pin) as archive:
+        names = archive.namelist()
+        verify_no_tracking_paths(names)
+        meta = next(n for n in names if n.endswith('.dist-info/METADATA'))
+        info = BytesParser().parsebytes(archive.read(meta))
+        assert info['Name'].lower() == 'pin'
+        assert pin.name == f'pin-{info["Version"]}-{WINDOWS_WHEEL_TAG}.whl'
+        verify_windows_tags(archive, info)
+        for extension in WINDOWS_EXTENSIONS:
+            assert 'pinocchio/pinocchio_pywrap_default'+extension in names, (
+                f'missing Windows Pinocchio binding: {extension}')
+    path = pin.relative_to(root).as_posix()
+    artifacts[path] = sha(pin.read_bytes())
+    required = {name for name in artifacts if name.startswith('dist/windows_x86_64/')}
+    assert {p.relative_to(root).as_posix() for p in folder.rglob('*.whl')} == required, (
+        'unexpected extra Windows wheel in bundle')
+    lines = (root/'requirements-windows.txt').read_text(encoding='utf-8').splitlines()
+    paths = [line.strip().removeprefix('./') for line in lines if line.strip() and not line.lstrip().startswith('#')]
+    assert len(paths) == len(required) and set(paths) == required, 'Windows installer wheel list differs from bundle'
 
 
 def inspect(root, version):
     notes = root/'RELEASE_NOTES.md'
     if notes.exists():
-        assert notes.read_text().splitlines()[:1] == [f'# Milly SDK {version}'], 'release notes version differs from SDK'
+        assert notes.read_text(encoding='utf-8').splitlines()[:1] == [f'# Milly SDK {version}'], 'release notes version differs from SDK'
     assert not (root/'ros/tests').exists(), 'development/CI tests must live under .github/tests/ros'
     assert not (root/'examples/ros').exists(), 'ROS examples are development-only'
     assert not (root/'ros/README.md').exists(), 'ROS documentation belongs in SDK_ROS2_guide.md'
@@ -86,11 +130,16 @@ def inspect(root, version):
         assert (root / 'milly_description' / uri.removeprefix('package://milly_description/')).is_file(), uri
     calibration_hashes = set()
     profiles = {'MILLY_DEFAULT.yaml', 'MILLY_SAMPLE.yaml', 'milly_canonical.yaml', 'milly_cal.yaml'}
-    for py in ('3.10', '3.11', '3.12'):
-        folder = root / 'dist/linux_x86_64' / ('python' + py)
+    targets = [
+        (root/'dist/linux_x86_64'/f'python{py}', f'{abi}-{abi}-linux_x86_64', ('.so',))
+        for py, abi in (('3.10', 'cp310'), ('3.11', 'cp311'), ('3.12', 'cp312'))
+    ]
+    windows = root/'dist/windows_x86_64'
+    if windows.exists():
+        targets.append((windows, WINDOWS_WHEEL_TAG, WINDOWS_EXTENSIONS))
+    for folder, tag, extensions in targets:
         sdks = list(folder.glob(f'motomind_milly_sdk-{version}-*.whl'))
-        abi = 'cp' + py.replace('.', '')
-        rms = list(folder.glob(f'motomind_robot_model-*-{abi}-{abi}-linux_x86_64.whl'))
+        rms = list(folder.glob(f'motomind_robot_model-*-{tag}.whl'))
         assert len(sdks) == len(rms) == 1, f'expected one wheel of each package: {folder}'
         for wheel in (sdks[0], rms[0]):
             artifacts[wheel.relative_to(root).as_posix()] = sha(wheel.read_bytes())
@@ -98,24 +147,24 @@ def inspect(root, version):
                 metadata = [n for n in z.namelist() if n.endswith('.dist-info/METADATA')]
                 assert len(metadata) == 1
                 info = BytesParser().parsebytes(z.read(metadata[0]))
-                abi = 'cp' + py.replace('.', '')
-                assert f'-{abi}-{abi}-linux_x86_64.whl' in wheel.name, wheel.name
+                assert wheel.name.endswith(f'-{tag}.whl'), wheel.name
+                if folder == windows:
+                    verify_windows_tags(z, info)
                 if wheel == rms[0]:
+                    assert info['Name'] == 'motomind-robot-model'
                     models.add(info['Version'])
-                    verify_compiled_wheel(set(z.namelist()), 'motomind_robot_model/')
+                    verify_compiled_wheel(set(z.namelist()), 'motomind_robot_model/', extensions)
                     continue
+                assert info['Name'] == 'motomind-milly-sdk'
                 versions.add(info['Version'])
-                abi = 'cp' + py.replace('.', '')
-                assert f'-{abi}-{abi}-linux_x86_64.whl' in wheel.name, wheel.name
                 prefix = 'motomind_milly/'
                 names = set(z.namelist())
-                assert any(n.startswith(prefix + '_core.') and n.endswith('.so') for n in names)
                 assert prefix + 'button.py' not in names, 'development button module leaked'
-                verify_compiled_wheel(names, prefix)
+                verify_compiled_wheel(names, prefix, extensions)
                 found = {Path(n).name for n in names if n.startswith(prefix+'profiles/') and n.endswith('.yaml')}
                 assert found == profiles, f'profile allowlist violation: {found}'
                 profile_hashes.add(tuple((n, sha(z.read(prefix+'profiles/'+n))) for n in sorted(profiles)))
-                assert z.read(prefix+'robot/MILLY.urdf') == urdf, 'wheel/ROS URDF mismatch'
+                assert z.read(prefix+'robot/MILLY.urdf') == urdf, 'wheel/release URDF mismatch'
                 data = z.read(prefix+'profiles/milly_cal.yaml')
                 calibration_hashes.add(sha(data))
                 cal = yaml.safe_load(data)
@@ -126,6 +175,8 @@ def inspect(root, version):
     assert len(versions) == len(models) == len(profile_hashes) == len(calibration_hashes) == 1
     assert versions == {version}, 'SDK metadata version differs from requested release'
     assert re.fullmatch(r'\d+\.\d+\.\d+', version)
+    if windows.exists():
+        inspect_windows_requirements(root, artifacts)
     teaching = inspect_teaching(root)
     if teaching:
         wheel, _ = teaching
@@ -187,8 +238,9 @@ def verify_manifest(root, saved):
     assert not any(Path(name).parts[0] == 'logs' for name in saved['files']), 'runtime logs in release inventory'
     assert not any(Path(name).name in LOCAL_ONLY_NAMES for name in saved['files']), 'local-only marker in release inventory'
     verify_inventory(root, saved['files'])
+    linux_install = 'INSTALL_LINUX_AMD64.md' if (root/'INSTALL_LINUX_AMD64.md').is_file() else 'INSTALL.md'
     required = {
-        *result['wheels'], 'LICENSE', 'INSTALL.md', 'README.md', 'RELEASE_NOTES.md', 'CHANGELOG.md',
+        *result['wheels'], 'LICENSE', linux_install, 'README.md', 'RELEASE_NOTES.md', 'CHANGELOG.md',
         'scripts/set_can_interface.sh', 'milly_description/model_manifest.json',
         'milly_description/urdf/MILLY.urdf',
         'SDK_python_guide.md', 'SDK_ROS2_guide.md',
@@ -202,6 +254,8 @@ def verify_manifest(root, saved):
         *(f'scripts/ci/{name}.py' for name in ('verify_release', 'install_wheels', 'smoke_wheel', 'package_release')),
         '.github/workflows/release-ci.yml', '.github/workflows/release-publish.yml',
     }
+    if (root/'dist/windows_x86_64').exists():
+        required.update({'INSTALL_WINDOWS.md', 'requirements-windows.txt'})
     # A hash list alone must not let omitted ROS/runtime/docs files pass packaging.
     for folder in ('ros/src', '.github/tests/ros', 'examples/python', 'milly_description'):
         required.update(p.relative_to(root).as_posix() for p in (root/folder).rglob('*')
@@ -237,7 +291,8 @@ def main():
     else:
         saved = json.loads(manifest.read_text())
         verify_manifest(a.root, saved)
-    print(f"Release {result['sdk_version']}: all 3 wheel pairs, profiles, calibration and meshes verified")
+    pairs = sum(Path(name).name.startswith('motomind_milly_sdk-') for name in result['wheels'])
+    print(f"Release {result['sdk_version']}: all {pairs} wheel pairs, profiles, calibration and meshes verified")
 
 
 if __name__ == '__main__':
