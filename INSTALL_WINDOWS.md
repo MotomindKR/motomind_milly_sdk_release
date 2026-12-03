@@ -82,6 +82,7 @@ python -c "from motomind_milly.identity import list_can_interfaces; print(list_c
 ```
 
 포트 한 개를 인식하면 `['can0']`이 표시됩니다. `[]` 또는 `no gs_usb channel named can0`가 나오면 USB 연결과 WinUSB 드라이버를 확인하세요.
+USB 허브를 쓰고 있다면 어댑터를 PC에 직접 연결해 인식 결과를 비교하세요.
 
 제품 ID 조회 중 SDK가 USB-CAN 채널을 **1 Mbps**로 설정하고 시작합니다. 조회가 끝나면 채널을 닫으며, 제어 프로그램이 연결할 때 다시 시작합니다.
 
