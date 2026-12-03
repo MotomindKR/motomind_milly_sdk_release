@@ -22,7 +22,7 @@
     "README.md": "03219606ef7a32659f652a835df4ce6e278d7a6202a3dc6beacb3afefa108bd8",
     "RELEASE_NOTES.md": "fe99704492acc66a24117a733e9616bf3adefca36cb4637ccc6432450e306b08",
     "SDK_ROS2_guide.md": "0dca9032e4d6b5cf6b4dea686f3cee03d9a17bf31cad11ecde3a33f52ff0bfaa",
-    "SDK_python_guide.md": "90862d3d8d0adcf990b6bd46fb12c0168ddd78ce30ce6c0dfe4263ec3beda9d0",
+    "SDK_python_guide.md": "1b8dfbb3c407a54280f01b743f27b6d50a294b8b046ec79aab5f02ebd1bca4bc",
     "SUMMARY.md": "9b5c34d4ebccc41bf67eb13a9d81e6f6d60056f32665689bf672b48c90592e0c",
     "dist/linux_x86_64/python3.10/motomind_milly_sdk-1.2.0-cp310-cp310-linux_x86_64.whl": "97f0e702b9024c22c26ada7daab6b10eabbd4b2394a885afa41116454e4c8f7c",
     "dist/linux_x86_64/python3.10/motomind_robot_model-1.0.0-cp310-cp310-linux_x86_64.whl": "6b5cb67e7d25718582af9604bccae8c934d172e6380f5630b8f328cc7ea93516",

@@ -6,16 +6,19 @@
 
 ## 1. 연결 → enable → 이동 → 종료
 
-아래 코드를 `move_zero.py`로 저장하고 `MILLY_ABCD`를 실제 제품 ID로 바꾸세요.
+운영체제별 설치 가이드에서 CAN 연결까지 마치세요. 아래 코드를 `move_zero.py`로 저장하고
+`MILLY_ABCD`를 실제 제품 ID로 바꾸세요.
 
 ```python
 import motomind_milly as mm
 from motomind_robot_model import RobotModel
 
 arm = mm.create_arm("MILLY_ABCD")
+enable_attempted = False
 try:
     arm.set_robot_model(RobotModel(mm.milly_urdf()))
     input("Enter: 현재 자세에서 enable ")
+    enable_attempted = True
     result = arm.enable()
     if not result.ok:
         raise RuntimeError(result.message)
@@ -24,11 +27,17 @@ try:
     print(f"궤적 전송 완료: {duration:.2f} s")
     input("Enter: 종료 ")
 finally:
-    arm.shutdown()
+    if enable_attempted:
+        result = arm.shutdown()
+        if not result.ok:
+            print(f"종료 실패: {result.message}")
+    else:
+        arm.disconnect()
 ```
 
-```bash
-source .venv/bin/activate
+Linux에서는 먼저 `source .venv/bin/activate`를 실행하세요. 아래 명령은 Linux와 Windows에서 공통입니다.
+
+```text
 python move_zero.py
 ```
 
@@ -41,11 +50,16 @@ python move_zero.py
 ```python
 print(arm.state())                 # Idle / Enabled / Running / Fault / Shutdown
 print(arm.is_ok())                 # bool
-print(arm.get_joint_angles())      # 6축 rad; 미수신 항목은 None
-print(arm.get_flange_pose())       # flange pose, m/rad
+print(arm.get_joint_angles())      # 1~6축, 그리퍼 순서로 7개 (rad)
+print(arm.get_flange_pose())        # 1~6축 각도로 계산한 flange pose, m/rad
 for s in arm.states():
-    print(s.id, s.position, s.velocity, s.torque, s.temperature, s.fault_bits)
+    if s.feedback_age_s < 0:
+        print(s.id, "피드백 미수신")
+        continue
+    print(s.id, s.position, s.velocity, s.torque, s.temperature, s.fault_bits, s.feedback_age_s)
 ```
+
+`feedback_age_s`는 마지막 피드백을 받은 뒤 경과한 초입니다. 미수신 상태에서는 각도에 초기값 `0.0`이 표시될 수 있습니다.
 
 ## 3. 관절 이동·Cartesian 이동
 
@@ -64,11 +78,21 @@ arm.move_p(pose, max_vel=0.2, gravity_compensation=False)  # IK 후 관절 PTP, 
 `gravity_compensation`은 자세에 따라 `torque_feedforward`를 조절해 중력에 의한
 위치·추종 오차를 줄이고 제어 정확도를 높입니다. 기본은 `False`(기존 호출 호환)입니다.
 
+팔 1~6축에 적용하는 관절 이동과 Cartesian 이동 예시입니다. 필요한 호출 하나를 선택하세요.
+
 ```python
-arm.move_j(joints, gravity_compensation=True)  # 팔 1~6축 전체 ON
-arm.move_p(pose, gravity_compensation=True)    # IK 후 같은 보상 적용
-arm.move_mit(3, position=q3, torque_feedforward=0.2,
-             gravity_compensation=True)       # 지정 축만 ON
+joint_targets = [0.0] * 6
+flange_target = arm.fk(joint_targets)
+arm.move_j(joint_targets, gravity_compensation=True)
+arm.move_p(flange_target, gravity_compensation=True)
+```
+
+MIT에서 3축의 보상 설정을 켜는 예시입니다. 나머지 축의 보상 설정은 유지됩니다.
+
+```python
+joint3_pos = -0.2  # 3축 목표 관절각 (rad)
+arm.move_mit(3, position=joint3_pos, torque_feedforward=0.2,
+             gravity_compensation=True)
 ```
 
 MIT의 최종 FF는 **사용자 FF + 중력 FF**이며 합산 후 제품/프로토콜 한계로 제한합니다.
@@ -89,7 +113,7 @@ arm.shutdown()                    # OFF: damping 및 연결 종료
 
 FLOAT 세기·게인은 사용자 인자로 제공하지 않습니다.
 1축·그리퍼는 `kp=0, kd=0, t_ff=0`. [나머지 축 기본값](milly_description/README.md)
-다시 ON하려면 Arm 생성 → 모델 설정 → enable을 반복합니다.
+`shutdown()` 후 다시 FLOAT를 사용하려면 Arm 생성 → 모델 설정 → enable을 반복합니다.
 `arm.hold_mode()`는 현재 자세 HOLD이며 OFF/shutdown과 다릅니다.
 
 ## 5. 그리퍼
@@ -99,7 +123,7 @@ grip = arm.init_effector()
 grip.open()                       # 2.11 rad
 grip.close()                      # 0.0 rad
 grip.move(1.0)                    # 범위 내 목표 반환, rad
-print(grip.position)              # 실측 rad 또는 None
+print(grip.position)              # 최근 위치 (rad), 최초 수신 전에는 초기값일 수 있음
 print(grip.range)                 # (0.0, 2.11)
 ```
 
@@ -113,7 +137,7 @@ arm.move_mit(1, position=0.0, velocity=0.0,
 ```
 
 결과: 1축 damping만 적용. 생략한 게인은 제품 기본값입니다.
-명령은 supervisor가 계속 전송하며 다른 모터는 HOLD합니다.
+명령은 supervisor가 계속 전송하며 MIT 명령이 없는 축은 HOLD합니다.
 `hold_mode`·`float_mode`·`move_j`·`move_p`로 전환하거나 종료하기 전까지 유지됩니다.
 
 ## 7. 정지·복구
@@ -191,7 +215,9 @@ SDK의 고정 변환과 관절별 범위를 적용합니다. 범위 밖 위치�
 ```python
 from motomind_teaching import TeachingDevice
 
-with TeachingDevice.from_profile('/dev/ttyACM0', 'examples/python/configs/teleoperation_tool_setting_example.json') as device:
+port = "/dev/ttyACM0"  # Windows 예: "COM4". 실제 포트로 변경
+profile = "examples/python/configs/teleoperation_tool_setting_example.json"
+with TeachingDevice.from_profile(port, profile) as device:
     print(device.read_positions())  # 위치 읽기만 하며 토크를 켜지 않음
 ```
 
@@ -210,13 +236,13 @@ teleop 시작 보간은 실제 경과시간 3초를 기준으로 끝내고 이�
 
 ## 10. 그리퍼 USB 카메라 영상
 
-```bash
-python -m pip install 'opencv-python>=4.8,<5'
+운영체제별 설치 가이드에서 카메라 패키지를 설치하고 release 루트에서 실행하세요.
+[Linux 설치](INSTALL_LINUX_AMD64.md#python-sdk) · [Windows 카메라 설치](INSTALL_WINDOWS.md#usb-카메라)
+
+```text
 python examples/python/camera_preview.py
 ```
 
-목록에서 `HBVCAM Camera` / USB `0bdc:8088`인 **Milly 그리퍼 카메라 후보**를 선택합니다.
-확인한 납품 카메라 두 대는 시리얼도 같으므로, 다음 실행부터 `--device`에 출력된 `by-path` 경로를 지정합니다.
-처음 영상으로 확인한 뒤 같은 USB 포트를 사용하세요. 중복된 `by-id`로 개체를 구분하는 실행은 거부합니다.
-`--list`는 OpenCV 없이 장치 정보만 조회합니다. Milly·Teaching SDK·CAN·ROS 연결은 필요하지 않습니다.
+목록 번호를 입력해 영상을 확인하세요. `--list`는 목록만 출력합니다. Windows는 `--device 2`처럼
+현재 목록 번호를, Linux는 `--device`에 `by-path` 경로를 지정할 수 있습니다.
 [카메라 선택 기준·동일 모델 여러 대·창 종료·문제 해결](examples/python/README.md#그리퍼-usb-카메라--실시간-영상)을 확인하세요.
