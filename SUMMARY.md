@@ -4,7 +4,8 @@
 
 ## 시작하기
 
-* [설치 / 지원 환경](INSTALL.md)
+* [Linux AMD64 설치](INSTALL_LINUX_AMD64.md)
+* [Windows 설치](INSTALL_WINDOWS.md)
 * [예제 선택](examples/README.md)
 * [변경 이력](CHANGELOG.md)
 

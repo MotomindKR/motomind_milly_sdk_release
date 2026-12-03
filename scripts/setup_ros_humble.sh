@@ -12,7 +12,7 @@ esac
 [[ $# -le 1 ]] || exit 2
 [[ "$(uname -m)" == x86_64 ]] || { echo 'Requires x86_64.' >&2; exit 1; }
 [[ "$(. /etc/os-release; echo "$ID:$VERSION_ID")" == ubuntu:22.04 ]] || { echo 'Requires Ubuntu 22.04.' >&2; exit 1; }
-[[ -f /opt/ros/humble/setup.bash ]] || { echo 'Install ROS2 Humble on Ubuntu 22.04 first; see INSTALL.md#ros2-humble for the official installation guide.' >&2; exit 1; }
+[[ -f /opt/ros/humble/setup.bash ]] || { echo 'Install ROS2 Humble on Ubuntu 22.04 first; see INSTALL_LINUX_AMD64.md#ros2-humble for the official installation guide.' >&2; exit 1; }
 /usr/bin/python3 -c 'import sys; assert sys.version_info[:2] == (3, 10), "Requires system Python 3.10"'
 export PYTHONNOUSERSITE=1
 run() {

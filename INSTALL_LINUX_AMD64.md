@@ -1,4 +1,4 @@
-# 설치
+# Linux AMD64 설치
 
 [지원 환경](README.md#지원-환경)을 확인하고 release 루트에서 실행하세요.
 Python 직접 사용과 ROS 중 필요한 경로를 선택합니다.
@@ -40,7 +40,7 @@ python scripts/ci/install_wheels.py --with-teaching
 ```
 
 교시장치만 사용하는 경우에는 Milly 없이 `python -m pip install dist/teaching/*.whl`만 실행하세요.
-[교시장치 예제와 USB 권한 설정](examples/python/README.md)을 따릅니다.
+[교시장치 포트와 USB 권한](#교시장치)을 확인하세요.
 
 그리퍼 USB 카메라의 영상 창을 사용하면 GUI 지원 OpenCV를 별도로 설치합니다:
 
@@ -58,6 +58,7 @@ python examples/python/camera_preview.py
 
 | Release 버전 | Milly SDK | Teaching SDK |
 | --- | --- | --- |
+| 1.2.0 Release | 1.2.0 | 0.1.3 |
 | 1.1.4 Release | 1.1.4 | 0.1.3 |
 | 1.1.3 Release | 1.1.3 | 0.1.3 |
 | 1.1.2 Release | 1.1.2 | 0.1.3 |
@@ -72,6 +73,33 @@ python examples/python/camera_preview.py
 Python용 환경과 ROS용 환경에서 교시장치를 함께 사용하면 Teaching SDK도 같은 버전으로 맞추세요.
 재설치하면 별도 업데이트한 패키지도 해당 release에 포함된 버전으로 맞춰집니다.
 교시장치만 사용할 때는 Milly SDK 설치가 필요하지 않습니다.
+
+## 교시장치
+
+교시장치 USB를 연결하기 전과 연결한 후에 아래 명령을 실행합니다. 새로 나타난
+`/dev/ttyACM0`, `/dev/ttyACM1` 등이 교시장치 포트입니다.
+
+```bash
+ls /dev/ttyACM*
+```
+
+외장 USB 시리얼 어댑터를 사용하는 경우에는 `ls /dev/ttyUSB*`로 확인합니다.
+예제에는 확인한 경로를 그대로 입력합니다. 예를 들어 `--port /dev/ttyACM1`을 사용합니다.
+
+최초 한 번 `dialout` 그룹에 계정을 추가하고 다시 로그인합니다. 터미널이나 VS Code를 다시 연 뒤, 실제 포트로 바꿔 권한을 확인합니다. Teaching SDK를 `.venv`에 설치했다면 먼저 활성화하세요.
+
+```bash
+sudo usermod -aG dialout "$USER"
+# 로그아웃/로그인
+id -nG
+ls -l /dev/ttyACM0
+teaching-check-port --port /dev/ttyACM0
+```
+
+`teaching-check-port`는 장치를 열지 않고 권한을 확인합니다. 재로그인 후에도 실패하면 `id`, `id "$USER"`, `ls -l /dev/ttyACM0`을 비교하세요.
+현재 세션에서 임시로 포트 권한이 필요하면 `sudo chmod 777 /dev/ttyACM0`을 실행할 수 있습니다. 이 권한은 USB 재연결 시 초기화될 수 있습니다.
+
+[교시장치 예제 실행](examples/python/README.md#교시장치--두-예제)
 
 ## ROS2 Humble
 

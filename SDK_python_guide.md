@@ -1,6 +1,6 @@
 # Python SDK — 함수별 사용법
 
-[설치](INSTALL.md) · [전체 예제 명령](examples/python/README.md) · [제품별 설정](profiles/README.md) · [관절·게인·명령 범위](milly_description/README.md)
+[Linux 설치](INSTALL_LINUX_AMD64.md) · [Windows 설치](INSTALL_WINDOWS.md) · [전체 예제 명령](examples/python/README.md) · [제품별 설정](profiles/README.md) · [관절·게인·명령 범위](milly_description/README.md)
 각도 rad, 속도 rad/s, 토크 N·m. pose는 base 기준 flange `[x,y,z,roll,pitch,yaw]` (m/rad)입니다.
 같은 로봇에는 제어 프로그램 하나만 실행하세요. 이동 API에는 충돌 검사가 없습니다.
 

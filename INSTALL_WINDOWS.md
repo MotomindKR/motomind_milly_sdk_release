@@ -1,0 +1,72 @@
+# Windows 설치
+
+Windows 11에서 Milly Python SDK 1.2.0 베타 1을 설치합니다. 먼저 **CPython 3.13 x64**를 설치하고 Python을 PATH에 추가하세요. Apple Silicon의 UTM Windows에서도 x64 Python을 사용합니다. SDK 설치와 예제 명령은 release 루트의 CMD, PowerShell, VS Code 터미널에서 실행합니다. [Python Windows 다운로드](https://www.python.org/downloads/windows/) · [Windows의 x64 앱 실행](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation)
+
+Git으로 받을 때 Git이 설치되어 있지 않다면 먼저 설치합니다.
+
+```cmd
+winget install --id Git.Git -e --source winget
+```
+
+Git 설치 후 열려 있던 터미널을 닫고 다시 여세요. 새 터미널에서 `git --version`으로 확인할 수 있습니다.
+
+저장소를 받은 뒤 release 루트에서 최초 한 번 모델 파일을 내려받습니다.
+
+```cmd
+git lfs install
+git lfs pull
+```
+
+압축 파일을 사용할 때는 모델 파일이 포함된 배포 bundle을 받으세요.
+
+## Python SDK
+
+```cmd
+python -m pip install --user -r requirements-windows.txt
+python -m pip check
+python -c "import motomind_milly as mm; print(mm.__version__)"
+```
+
+현재 Python의 사용자 경로에 SDK와 모델 wheel을 설치합니다. 검증용 Windows bundle에는 Pinocchio wheel도 들어 있습니다.
+
+교시장치를 사용할 때는 Teaching SDK를 설치합니다.
+
+```cmd
+python -m pip install --user dist/teaching/motomind_teaching_sdk-0.1.3-py3-none-any.whl
+```
+
+### USB 카메라
+
+카메라 예제를 사용할 때 아래 패키지를 설치합니다.
+
+```cmd
+python -m pip install --user "opencv-python>=4.13.0.92,<5" "cv2-enumerate-cameras>=1.4,<2"
+```
+
+카메라 USB를 연결하고 [공통 카메라 예제](examples/python/README.md#그리퍼-usb-카메라--실시간-영상)를 실행하세요. UTM에서는 USB 메뉴에서 카메라를 Windows에 연결합니다.
+
+### Milly SDK · 교시장치 SDK 버전 조합
+
+| Release 버전 | Milly SDK | Teaching SDK |
+| --- | --- | --- |
+| 1.2.0 베타 1 | 1.2.0 | 0.1.3 |
+
+두 예제에서 같은 release의 wheel 조합을 사용하세요. 교시장치만 쓸 때는 Teaching SDK만 설치합니다.
+
+## 교시장치
+
+```cmd
+python -m serial.tools.list_ports -v
+```
+
+USB 연결 전후에 포트 목록을 비교하세요. 새로 나타난 COM 번호를 [공통 Python 예제](examples/python/README.md#교시장치--두-예제)의 `--port`에 넣습니다. 예를 들어 `--port COM3`을 사용합니다. Windows **장치 관리자 → 포트(COM 및 LPT)**에서도 확인할 수 있습니다.
+
+## CAN 연결
+
+제어 프로그램을 종료한 뒤 USB-CAN 어댑터를 연결합니다. 장치 관리자에서 어댑터가 WinUSB로 연결됐는지 확인하세요. UTM에서는 USB 메뉴에서 USB-CAN 어댑터와 교시장치를 Windows에 연결합니다. [UTM USB 공유](https://docs.getutm.app/guest-support/sharing/usb/)
+
+```cmd
+python examples/python/discover_robots.py
+```
+
+`can0`는 SDK가 첫 USB-CAN 포트에 붙인 이름입니다. 포트가 여러 개면 `--interface can1`처럼 지정할 수 있습니다. 출력에 표시된 제품 ID를 [Python 예제](examples/python/README.md)에 사용하세요.

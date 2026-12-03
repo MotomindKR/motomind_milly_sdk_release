@@ -88,14 +88,33 @@ def session(dev):
                 signal.signal(sig, handler)
 
 
+def _windows_enter_pressed():
+    import msvcrt
+
+    if not msvcrt.kbhit():
+        return False
+    key = msvcrt.getwch()
+    if key in ('\x00', '\xe0'):
+        msvcrt.getwch()  # Consume the extended key's scan code.
+        return False
+    return key == '\r'
+
+
 def wait_for_enter(controller, rate_hz):
     """Keep fresh DXL reads/force updates while waiting; disconnect cancels start."""
+    windows = sys.platform == 'win32'
+    if windows and (sys.stdin is None or not sys.stdin.isatty()):
+        raise RuntimeError('On Windows, run teleop in an interactive terminal to press Enter.')
+
     print('DXL ready. Support both devices and compare their poses. Enter to start Milly; Ctrl+C to cancel.', flush=True)
     print('Teaching positions (rad):', controller.step(), flush=True)
     while True:
         start = time.monotonic()
         controller.step()
-        if select.select([sys.stdin], [], [], 0)[0]:
+        if windows:
+            if _windows_enter_pressed():
+                return
+        elif select.select([sys.stdin], [], [], 0)[0]:
             if not sys.stdin.readline():
                 raise EOFError('input closed; start cancelled')
             return

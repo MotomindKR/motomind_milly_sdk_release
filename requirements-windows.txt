@@ -1,0 +1,3 @@
+./dist/windows_x86_64/python3.13/motomind_milly_sdk-1.2.0-cp313-cp313-win_amd64.whl
+./dist/windows_x86_64/python3.13/motomind_robot_model-1.0.0-cp313-cp313-win_amd64.whl
+./dist/windows_x86_64/dependencies/pin-4.1.0+motomind.preview-cp313-cp313-win_amd64.whl

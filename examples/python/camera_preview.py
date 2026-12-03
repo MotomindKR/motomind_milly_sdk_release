@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Select a Linux USB camera and show its live video; no Milly/ROS connection.
+"""Select a USB camera on Linux or Windows and show its live video.
 
   python camera_preview.py --list
   python camera_preview.py
   python camera_preview.py --device /dev/v4l/by-path/pci-...-video-index0
 
-Only the selected camera streams. --help and --list need no OpenCV installation.
+Only the selected camera streams. --help needs no additional packages.
 """
 from __future__ import annotations
 
@@ -27,6 +27,9 @@ VIDIOC_QUERYCAP = 0x80685600
 V4L2_CAP_DEVICE_CAPS = 0x80000000
 V4L2_CAP_VIDEO_CAPTURE = 0x00000001
 V4L2_CAP_VIDEO_CAPTURE_MPLANE = 0x00001000
+WINDOWS_CAMERA_INSTALL = (
+    'python -m pip install "opencv-python>=4.13.0.92,<5" "cv2-enumerate-cameras>=1.4,<2"'
+)
 
 
 @dataclass(frozen=True)
@@ -159,17 +162,35 @@ def select_camera(cameras: list[Camera], device: str | None) -> tuple[Camera, Pa
     if not cameras:
         raise RuntimeError("사용할 카메라가 없습니다. USB 연결과 /dev/video* 접근 권한을 확인하세요.")
     print("HBVCAM Camera / USB 0bdc:8088가 납품 모델 후보입니다. 영상으로 확인하세요.")
+    index = prompt_camera_index(len(cameras))
+    if index is None:
+        return None
+    camera = cameras[index]
+    return camera, camera.preferred_path
+
+
+def camera_index(answer: str, count: int) -> int | None:
+    if not answer.isascii() or not answer.isdecimal():
+        return None
+    try:
+        number = int(answer)
+    except ValueError:
+        return None
+    return number - 1 if 1 <= number <= count else None
+
+
+def prompt_camera_index(count: int) -> int | None:
     while True:
         try:
             answer = input("카메라 번호 선택 (q: 종료): ").strip()
         except EOFError as exc:
-            raise RuntimeError("선택 입력이 없습니다. 터미널에서 실행하거나 --device 경로를 지정하세요.") from exc
+            raise RuntimeError("선택 입력이 없습니다. 터미널에서 실행하거나 --device 값을 지정하세요.") from exc
         if answer.lower() == "q":
             return None
-        if answer.isascii() and answer.isdecimal() and 1 <= int(answer) <= len(cameras):
-            camera = cameras[int(answer) - 1]
-            return camera, camera.preferred_path
-        print(f"1~{len(cameras)} 중 하나를 입력하세요. Enter만으로는 선택하지 않습니다.")
+        index = camera_index(answer, count)
+        if index is not None:
+            return index
+        print(f"1~{count} 중 하나를 입력하세요. Enter만으로는 선택하지 않습니다.")
 
 
 def preview(camera: Camera, device: Path, args: argparse.Namespace) -> None:
@@ -179,23 +200,59 @@ def preview(camera: Camera, device: Path, args: argparse.Namespace) -> None:
         import cv2
     except ImportError as exc:
         raise RuntimeError("OpenCV가 필요합니다: python -m pip install 'opencv-python>=4.8,<5'") from exc
+    show_preview(cv2, str(device), cv2.CAP_V4L2, camera.device.name, args)
+
+
+def run_windows(args: argparse.Namespace) -> int:
+    try:
+        import cv2
+        from cv2_enumerate_cameras import enumerate_cameras
+    except ImportError as exc:
+        raise RuntimeError(f"Windows 카메라 예제에 필요한 패키지를 설치하세요: {WINDOWS_CAMERA_INSTALL}") from exc
+
+    cameras = enumerate_cameras(cv2.CAP_MSMF)
+    print("영상 입력 카메라 (목록 조회는 영상을 스트리밍하지 않습니다):")
+    for number, camera in enumerate(cameras, 1):
+        print(f"  [{number}] {camera.name}")
+    if not cameras:
+        raise RuntimeError("영상 입력 장치가 없습니다. USB 연결과 Windows 카메라 권한을 확인하세요.")
+    if args.list:
+        return 0
+
+    if args.device is None:
+        index = prompt_camera_index(len(cameras))
+        if index is None:
+            return 0
+    else:
+        index = camera_index(args.device, len(cameras))
+        if index is None:
+            raise RuntimeError(f"--device에 현재 목록의 번호 1~{len(cameras)} 중 하나를 지정하세요.")
+
+    camera = cameras[index]
+    print(f"선택: [{index + 1}] {camera.name}", flush=True)
+    show_preview(cv2, camera.index, camera.backend, camera.name, args)
+    return 0
+
+
+def show_preview(cv2, source: str | int, backend: int, label: str, args: argparse.Namespace) -> None:
     if "NONE" in next((line for line in cv2.getBuildInformation().splitlines()
                             if line.strip().startswith("GUI:")), ""):
         raise RuntimeError("GUI 없는 OpenCV입니다. opencv-python-headless 대신 opencv-python을 설치하세요.")
 
-    title = f"Milly USB camera | {camera.device.name} | q / Esc: quit"
+    title = f"Milly USB camera | {label} | q / Esc: quit"
     capture = cv2.VideoCapture()
     window_created = False
     try:
-        if not capture.open(str(device), cv2.CAP_V4L2):
-            raise RuntimeError(f"카메라를 열 수 없습니다: {device}. 다른 앱의 사용 여부·USB 연결·권한을 확인하세요.")
+        if not capture.open(source, backend):
+            raise RuntimeError(f"카메라를 열 수 없습니다: {source}. 다른 앱의 사용 여부·USB 연결·권한을 확인하세요.")
         # The supplied camera uses MJPG. Drivers may negotiate different values;
         # always report the actual frame size and driver-reported FPS below.
         capture.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
         capture.set(cv2.CAP_PROP_FRAME_WIDTH, args.width)
         capture.set(cv2.CAP_PROP_FRAME_HEIGHT, args.height)
         capture.set(cv2.CAP_PROP_FPS, args.fps)
-        capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        if isinstance(source, str):
+            capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         ok, frame = capture.read()
         if not ok or frame is None:
             raise RuntimeError("첫 영상을 읽지 못했습니다. 카메라 사용 중인 앱·케이블·지원 해상도를 확인하세요.")
@@ -245,18 +302,20 @@ def positive_float(value: str) -> float:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="USB 카메라 선택 및 실시간 영상 (Linux, 로봇 연결 불필요)")
+    parser = argparse.ArgumentParser(description="USB 카메라 선택 및 실시간 영상 (Linux·Windows, 로봇 연결 불필요)")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--list", action="store_true", help="영상 입력 장치 정보만 조회 (OpenCV 불필요)")
-    mode.add_argument("--device", metavar="PATH", help="--list에서 확인한 /dev/v4l/by-id, by-path 또는 /dev/videoN")
+    mode.add_argument("--list", action="store_true", help="영상 입력 장치 정보만 조회")
+    mode.add_argument("--device", metavar="DEVICE", help="--list에서 확인한 Linux 경로 또는 Windows 목록 번호")
     parser.add_argument("--width", type=positive_int, default=1280, help="요청 영상 너비 (기본: 1280)")
     parser.add_argument("--height", type=positive_int, default=720, help="요청 영상 높이 (기본: 720)")
     parser.add_argument("--fps", type=positive_float, default=30, help="요청 FPS (기본: 30)")
     parser.add_argument("--duration", type=positive_float, help="지정한 초 후 자동 종료")
     args = parser.parse_args(argv)
     try:
+        if sys.platform == "win32":
+            return run_windows(args)
         if sys.platform != "linux":
-            raise RuntimeError("이 예제는 Linux V4L2 카메라용입니다.")
+            raise RuntimeError("이 예제는 Linux와 Windows를 지원합니다.")
         cameras, issues = discover_cameras()
         print_cameras(cameras)
         for issue in issues:

@@ -19,7 +19,10 @@ manifest = json.loads((root/'.github/release_manifest.json').read_text())
 assert mm.__version__ == version('motomind-milly-sdk') == manifest['sdk_version']
 assert robot_model_version == version('motomind-robot-model') == manifest['robot_model_version']
 assert mm.MotorState().feedback_age_s == -1.0
-assert _motion_gravity.__file__.endswith('.so')
+extension = '.pyd' if sys.platform == 'win32' else '.so'
+assert _motion_gravity.__file__.endswith(extension)
+if sys.platform == 'win32':
+    assert _core.HAS_GSUSB
 for name in ('move_j', 'move_p', 'move_mit'):
     assert inspect.signature(getattr(mm.Arm, name)).parameters['gravity_compensation'].default is False
 for module in ('identity', 'monitor'):

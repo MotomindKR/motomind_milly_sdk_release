@@ -1,13 +1,9 @@
 # Python 예제
 
-[설치](../../INSTALL.md) 후 release 루트에서 실행합니다.
-`MILLY_ABCD`는 실제 제품 ID로 바꾸고, **예제 하나씩** 실행하세요.
-제어 프로그램을 종료한 상태에서 CAN을 설정하고 가상환경을 활성화하세요.
+[Linux 설치 및 CAN 연결](../../INSTALL_LINUX_AMD64.md#can-연결) · [Windows 설치 및 CAN 연결](../../INSTALL_WINDOWS.md#can-연결)
 
-```bash
-bash scripts/set_can_interface.sh
-source .venv/bin/activate
-```
+설치와 CAN 연결을 마친 뒤 release 루트에서 같은 Python 예제를 실행합니다.
+`MILLY_ABCD`는 실제 제품 ID로 바꾸고, **예제 하나씩** 실행하세요.
 
 ## 검색·피드백
 
@@ -62,47 +58,13 @@ Enter 입력 전에도 Ctrl+C로 종료할 수 있습니다. `[stop] SDK shutdow
 
 ## 교시장치 — 두 예제
 
-교시장치 SDK는 Milly와 독립된 선택 패키지입니다. 교시장치만 쓸 때는 아래 wheel만 설치합니다.
-Milly teleop은 [Milly 설치](../../INSTALL.md) 후 teaching wheel을 추가로 설치하세요.
+교시장치만 사용할 때는 Teaching SDK만 설치합니다.
+Milly teleop은 Milly SDK와 Teaching SDK가 모두 필요합니다.
 
-```bash
-python -m pip install dist/teaching/*.whl
-```
+[Linux 교시장치 설치 및 포트 확인](../../INSTALL_LINUX_AMD64.md#교시장치) · [Windows 교시장치 설치 및 포트 확인](../../INSTALL_WINDOWS.md#교시장치)
 
-먼저 교시장치를 연결하고 포트 이름을 확인합니다. SDK 설치 없이도 확인할 수 있습니다.
+포트가 여러 개면 USB 연결 전후의 목록을 비교하세요.
 
-```bash
-ls /dev/tty* | grep -E '/dev/tty(USB|ACM)[0-9]+$'
-```
-
-납품 교시장치의 기본 포트는 `/dev/ttyACM0`입니다. 연결 순서나 종류에 따라 다른 번호의 ttyACM 또는 ttyUSB 포트로 표시될 수 있습니다.
-**아래 명령의 `/dev/ttyACM0`은 확인된 포트 이름으로 바꾸세요.**
-여러 포트가 보이면 교시장치 USB 연결 전후의 목록을 비교합니다.
-
-최초 USB 권한 설정:
-
-```bash
-sudo usermod -aG dialout "$USER"
-# 로그아웃/로그인하고 터미널·VS Code를 다시 실행
-id -nG                      # 현재 터미널의 그룹에 dialout이 있는지 확인
-ls -l /dev/ttyACM0           # 장치 그룹과 읽기/쓰기 권한 확인
-teaching-check-port --port /dev/ttyACM0
-```
-
-`teaching-check-port`는 포트를 열지 않고 권한만 확인합니다.
-재로그인 후에도 실패하면 `id`, `id "$USER"`, `ls -l /dev/ttyACM0` 결과를 확인하세요.
-계정에 등록된 그룹과 현재 터미널에 적용된 그룹이 다를 수 있습니다.
-
-로그아웃 없이 현재 연결된 장치를 바로 사용하려면 임시로 권한을 설정하세요.
-
-```bash
-sudo chmod 777 /dev/ttyACM0
-teaching-check-port --port /dev/ttyACM0
-```
-
-이 임시 권한은 USB 재연결 시 초기화될 수 있습니다. `dialout` 설정은 다음 로그인부터 적용됩니다.
-
-예제의 기본 포트는 `/dev/ttyACM0`이며, 다른 포트는 `--port`로 지정합니다.
 두 예제는 좌우 구분 없이 `configs/teleoperation_tool_setting_example.json`을 같은 폴더에서 읽습니다.
 배열은 1–6축, 그리퍼 순서(ID 40–46)이며 사용자 설정은 세 항목입니다.
 
@@ -117,15 +79,19 @@ teaching-check-port --port /dev/ttyACM0
 팔 축의 출력 범위 초과 시 기존 5배 복원 게인을 적용하므로, 설정값 150에서는 750이 전송됩니다.
 `--profile my_teaching.json`으로 수정한 JSON을 지정할 수 있습니다.
 
+**`PORT` 예시** · Windows `COM4` · Linux `/dev/ttyACM0`
+
+아래 세 명령의 `PORT`를 실제 교시장치 포트로 바꿔 실행하세요.
+
 ```bash
 # 1. DXL만: Enter → 선택 축 토크 ON 및 3초 ramp → 위치 출력 → Ctrl+C로 OFF
-python examples/python/dxl_only.py --port /dev/ttyACM0
+python examples/python/dxl_only.py --port PORT
 
 # 2. DXL 토크 ON → Enter → Milly HOLD → 3초 보간 → teleop → Ctrl+C shutdown
-python examples/python/milly_teleop.py --product-id MILLY_ABCD --port /dev/ttyACM0
+python examples/python/milly_teleop.py --product-id MILLY_ABCD --port PORT
 
 # 중력보상 ON: 팔 1~6축만 적용, 그리퍼 OFF
-python examples/python/milly_teleop.py --product-id MILLY_ABCD --port /dev/ttyACM0 --gravity-compensation
+python examples/python/milly_teleop.py --product-id MILLY_ABCD --port PORT --gravity-compensation
 ```
 
 위치 변환과 관절별 출력 범위는 SDK 내부에서 관리하며 JSON에서 수정하지 않습니다.
@@ -155,43 +121,23 @@ Enter 대기 중에도 DXL을 계속 읽으며, 통신 실패는 시작 취소 �
 
 ## 그리퍼 USB 카메라 — 실시간 영상
 
-카메라 USB를 PC에 연결한 뒤 실행합니다. Ubuntu/Linux 데스크톱용이며 로봇·CAN·ROS 연결 없이
-카메라만 사용할 수 있습니다. 로봇 제어 예제와 함께 실행할 수도 있습니다.
-
-```bash
-python -m pip install 'opencv-python>=4.8,<5'
-python examples/python/camera_preview.py --list  # 장치 정보만 조회, OpenCV 설치 전에도 가능
-python examples/python/camera_preview.py         # 목록에서 번호 선택 → 영상 창
-```
-
-**납품 카메라는 제조사 `HBVCAM Camera`, 모델 `USB Camera`, USB ID `0bdc:8088`인 항목을 선택하세요.**
-일치하는 항목에는 **`Milly 그리퍼 카메라 후보`**를 표시합니다. 이름이 `USB Camera`인 것만으로
-선택하지 말고 제조사·USB ID도 확인하세요. 현재 확인한 납품 모델 기준이며, 공급 모델 변경 시
-실제 장치 정보를 다시 확인해야 합니다. 카메라와 로봇 제품 ID의 자동 연결은 지원하지 않습니다.
-
-목록 예시 (번호·시리얼은 PC/카메라마다 다릅니다):
+카메라 USB를 연결하고 데스크톱에서 실행합니다. 로봇·CAN·ROS 연결 없이 카메라만 확인할 수 있습니다.
+최초 실행 전에 [Linux 설치 안내](../../INSTALL_LINUX_AMD64.md) 또는 [Windows 카메라 설치 안내](../../INSTALL_WINDOWS.md#usb-카메라)를 따르세요.
 
 ```text
-[1] ASUS FHD webcam: ASUS FHD webca
-    제조사: Kingcome | 모델: ASUS FHD webcam
-[3] USB Camera: USB Camera [Milly 그리퍼 카메라 후보 — 납품 모델 USB 정보 일치]
-    장치: /dev/video4 | USB: 0bdc:8088
-    제조사: HBVCAM Camera | 모델: USB Camera | 시리얼: HB202400001
-    by-path (권장): /dev/v4l/by-path/pci-0000:80:14.0-usb-0:9:1.0-video-index0
+python examples/python/camera_preview.py
 ```
 
-이 예에서는 `[3]`을 선택합니다. `ASUS FHD webcam`과 `ASUS IR camera`는 노트북 카메라입니다.
-영상 포트만 표시하며 메타데이터 전용 포트는 제외합니다. 한 대만 있어도 자동 선택하지 않습니다.
-번호는 현재 목록에만 유효하며, `/dev/video0`·`/dev/video4` 번호도 USB 연결 순서에 따라 바뀔 수 있습니다.
+Linux와 Windows 모두 목록에서 `1`, `2`, `3` 중 표시된 번호를 입력합니다. 베이스와 그리퍼 카메라의 이름이 같으면 번호를 하나씩 골라 영상으로 확인하세요. USB 연결을 바꾸면 번호가 달라질 수 있습니다.
 
-**확인한 납품 카메라 두 대는 이름·USB ID뿐 아니라 시리얼 `HB202400001`까지 같았습니다.**
-이 경우 `/dev/v4l/by-id/usb-HBVCAM_Camera_USB_Camera_HB202400001-video-index0` 경로 하나가
-어느 카메라를 가리키는지 연결 순서에 따라 바뀔 수 있습니다. 두 대를 연결하면 시리얼 중복을
-표시하고 `--device`에 중복된 `by-id`를 지정하는 실행은 거부합니다.
+- 목록만 보려면 `--list`를 붙입니다. Linux는 OpenCV 설치 전에도 목록을 조회할 수 있습니다.
+- Windows에서 현재 목록의 2번 카메라를 바로 열려면 `--device 2`를 붙입니다.
+- 영상 창은 `q` 또는 `Esc`, 창 닫기, 터미널 `Ctrl+C`로 종료합니다. 선택 단계에서는 `q`를 누릅니다.
+- 기본 요청은 MJPG 1280×720 / 30 FPS입니다. `--width 640 --height 480 --fps 30`으로 바꾸거나 `--duration 10`으로 자동 종료할 수 있습니다.
 
-처음 영상으로 그리퍼 카메라인지 확인한 뒤, 출력된 `다음 실행:` 명령을 복사해 재사용하세요.
-기본 재실행 경로는 **물리 USB 포트를 기준으로 하는 `by-path`**입니다.
-목록에서 확인한 실제 경로를 지정하면 해당 USB 포트의 카메라를 바로 열 수 있습니다:
+### Linux에서 USB 포트 경로 재사용
+
+`--list`에서 확인한 `by-path` 경로를 `--device`로 지정하면 같은 USB 포트에 연결된 카메라를 열 수 있습니다. 예제가 출력하는 `다음 실행` 명령도 사용할 수 있습니다.
 
 ```bash
 # 아래 전체 경로를 자신의 --list 출력으로 바꾸세요.
@@ -199,22 +145,10 @@ python examples/python/camera_preview.py \
   --device /dev/v4l/by-path/pci-0000:80:14.0-usb-0:9:1.0-video-index0
 ```
 
-`by-path`는 카메라 개체가 아닌 USB 포트를 구분합니다. 각 카메라를 한 대씩 연결해 영상을 확인한 뒤
-좌우 USB 포트를 표시해 두세요. 같은 포트에 연결하면 재연결로 `/dev/videoN` 번호가 바뀌어도
-그 USB 포트 경로를 재사용할 수 있습니다. 카메라를 서로 바꾸거나 허브·포트를 옮기면 영상을 다시 확인합니다.
-`by-path`가 없는 장치는 현재 `/dev/videoN`을 사용하므로 재연결 후 다시 선택하세요.
-다른 모델에서 고유한 시리얼이 제공된다면 `by-id`도 직접 지정할 수 있습니다.
-지정한 장치가 없거나 열리지 않으면 오류로 종료합니다.
+`by-path`가 없으면 현재 `/dev/videoN`을 사용하고 재연결 후 다시 선택하세요. `by-id`는 시리얼이 고유한 장치에서 사용할 수 있습니다. 같은 모델 두 대의 시리얼이 같으면 `by-path`로 구분하세요.
 
-종료: 영상 창에서 `q` / `Esc`, 창 닫기 또는 터미널 `Ctrl+C`. 선택 단계에서는 `q`.
-기본 요청은 MJPG 1280×720 / 30 FPS이며 실제 영상 크기와 드라이버 FPS를 출력합니다.
-`--width 640 --height 480 --fps 30`으로 요청 값을 바꾸거나 `--duration 10`으로 자동 종료할 수 있습니다.
+### 문제 해결
 
-문제가 있으면:
-
-- 목록에 없음: USB 연결과 `ls -l /dev/video*`를 확인합니다. `Permission denied`이면 장치 접근 권한을 확인합니다.
-  Ubuntu에서 `video` 그룹 권한이 필요한 경우 `sudo usermod -aG video "$USER"` 후 로그아웃·로그인합니다.
-- 열기/영상 수신 실패: 카메라를 사용하는 브라우저·영상회의 앱·다른 preview를 닫고 USB 연결을 확인합니다.
-- 창이 안 열림: 데스크톱 터미널에서 실행하고 GUI 지원 `opencv-python`을 사용합니다.
-  `opencv-python-headless`와 함께 설치하지 마세요. GUI 없는 SSH 세션에서는 `--list`만 사용할 수 있습니다.
-- 실행 중 USB 분리: 수신 실패 후 종료합니다. 드라이버 수신 대기 때문에 오류 표시가 지연될 수 있습니다.
+- USB 연결과 장치 접근 권한을 확인하세요. UTM에서는 USB 메뉴에서 카메라를 Windows에 연결하세요.
+- 카메라를 사용 중인 브라우저나 영상회의 앱을 닫으세요.
+- 영상 창을 열려면 데스크톱 터미널에서 GUI 지원 `opencv-python`을 사용하세요.
