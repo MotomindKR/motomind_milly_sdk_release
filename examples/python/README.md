@@ -149,6 +149,6 @@ python examples/python/camera_preview.py \
 
 ### 문제 해결
 
-- USB 연결과 장치 접근 권한을 확인하세요. UTM에서는 USB 메뉴에서 카메라를 Windows에 연결하세요.
+- USB 연결과 장치 접근 권한을 확인하세요.
 - 카메라를 사용 중인 브라우저나 영상회의 앱을 닫으세요.
 - 영상 창을 열려면 데스크톱 터미널에서 GUI 지원 `opencv-python`을 사용하세요.

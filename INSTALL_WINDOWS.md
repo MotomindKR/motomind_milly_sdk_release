@@ -51,7 +51,7 @@ python -m pip install --user dist/teaching/motomind_teaching_sdk-0.1.3-py3-none-
 python -m pip install --user "opencv-python>=4.13.0.92,<5" "cv2-enumerate-cameras>=1.4,<2"
 ```
 
-카메라 USB를 연결하고 [공통 카메라 예제](examples/python/README.md#그리퍼-usb-카메라--실시간-영상)를 실행하세요. UTM에서는 USB 메뉴에서 카메라를 Windows에 연결합니다.
+카메라 USB를 연결하고 [공통 카메라 예제](examples/python/README.md#그리퍼-usb-카메라--실시간-영상)를 실행하세요.
 
 ### Milly SDK · 교시장치 SDK 버전 조합
 
@@ -71,7 +71,7 @@ USB 연결 전후에 포트 목록을 비교하세요. 새로 나타난 COM 번�
 
 ## CAN 연결
 
-제어 프로그램을 종료한 뒤 USB-CAN 어댑터를 연결합니다. 장치 관리자에서 어댑터가 WinUSB로 연결됐는지 확인하세요. UTM에서는 USB 메뉴에서 USB-CAN 어댑터와 교시장치를 Windows에 연결합니다. [UTM USB 공유](https://docs.getutm.app/guest-support/sharing/usb/)
+제어 프로그램을 종료한 뒤 USB-CAN 어댑터를 연결합니다. 장치 관리자에서 어댑터가 WinUSB로 연결됐는지 확인하세요.
 
 ```cmd
 python examples/python/discover_robots.py
