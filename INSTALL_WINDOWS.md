@@ -1,6 +1,6 @@
 # Windows 설치
 
-Windows 11에서 Milly Python SDK 1.2.0 베타 1을 설치합니다. Python 3.13의 **Windows installer (64-bit)**를 선택해 설치하고 Python을 PATH에 추가하세요. SDK 설치와 예제 명령은 release 루트의 CMD, PowerShell, VS Code 터미널에서 실행합니다. [Python Windows 다운로드](https://www.python.org/downloads/windows/)
+Windows 11에서 Milly Python SDK 1.2.0 베타 1을 설치합니다. **CPython 3.10~3.14 x64**를 사용할 수 있습니다. Python 설치가 필요하면 지원 버전의 **Windows installer (64-bit)**를 선택하고 Python을 PATH에 추가하세요. 명령은 release 루트의 CMD, PowerShell, VS Code 터미널에서 실행합니다. [Python Windows 다운로드](https://www.python.org/downloads/windows/)
 
 Git으로 받을 때 Git이 설치되어 있지 않다면 먼저 설치합니다.
 
@@ -27,7 +27,7 @@ git lfs pull
 python -c "import sys, sysconfig; print(sys.version.split()[0], sysconfig.get_platform())"
 ```
 
-`3.13.x win-amd64`가 표시되면 아래 설치 명령을 실행하세요. 다른 값이 표시되면 `py -0p`로 설치된 Python을 확인하고, Python 3.13 x64를 선택하세요.
+버전이 `3.10.x`부터 `3.14.x` 사이이고 플랫폼이 `win-amd64`이면 아래 명령을 실행하세요.
 
 ```cmd
 python -m pip install --user -r requirements-windows.txt
@@ -35,7 +35,7 @@ python -m pip check
 python -c "import motomind_milly as mm; print(mm.__version__)"
 ```
 
-현재 Python의 사용자 경로에 SDK와 모델 wheel을 설치합니다. 검증용 Windows bundle에는 Pinocchio wheel도 들어 있습니다.
+지원하는 Python 버전 모두 같은 SDK·모델·Pinocchio wheel을 사용합니다. 위 명령은 현재 Python의 사용자 경로에 설치합니다.
 
 교시장치를 사용할 때는 Teaching SDK를 설치합니다.
 

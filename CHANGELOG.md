@@ -4,7 +4,7 @@
 
 ## 1.2.0
 
-- Windows 11용 Python SDK와 USB-CAN 연결을 베타로 제공합니다. Windows용 wheel은 CPython 3.13 x64용입니다.
+- Windows 11용 Python SDK와 USB-CAN 연결을 베타로 제공합니다. 통합 wheel은 CPython 3.10~3.14 x64를 지원합니다.
 - Windows와 Linux에서 같은 Python 예제를 사용합니다. 설치와 교시장치 포트 확인 방법은 운영체제별 문서에 있습니다.
 - 교시장치 단독 예제의 시작 출력에는 DXL ID를 표시합니다.
 - Windows에서도 `camera_preview.py`로 USB 카메라를 번호로 선택해 영상을 확인할 수 있습니다.

@@ -11,7 +11,7 @@ Milly 6축 팔과 그리퍼를 Python 또는 ROS2로 제어합니다.
 | 사용 방식 | OS / CPU | Python | 상태 |
 | --- | --- | --- | --- |
 | Python SDK | Linux x86_64 · Ubuntu 22.04 / 24.04 | 3.10 / 3.11 / 3.12 | 지원 |
-| Python SDK | Windows 11 · x64 | 3.13 | 1.2.0 베타 1 |
+| Python SDK | Windows 11 · x64 | 3.10~3.14 | 1.2.0 베타 1 |
 | ROS2 Humble | Ubuntu 22.04 / x86_64 | 3.10 | 지원 |
 | ROS2 Jazzy | Ubuntu 24.04 / x86_64 | 3.12 | 지원 예정 |
 
