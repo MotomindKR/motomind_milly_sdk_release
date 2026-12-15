@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Select a USB camera on Linux or Windows and show its live video.
+"""Select a USB camera on Linux, Windows, or macOS and show its live video.
 
-  python camera_preview.py --list
-  python camera_preview.py
-  python camera_preview.py --device /dev/v4l/by-path/pci-...-video-index0
+  python3 camera_preview.py --list  # Linux / macOS
+  python camera_preview.py --list  # Windows
+  python3 camera_preview.py  # Linux / macOS
+  python camera_preview.py  # Windows
+  python3 camera_preview.py --device /dev/v4l/by-path/pci-...-video-index0  # Linux
 
 Only the selected camera streams. --help needs no additional packages.
 """
@@ -27,8 +29,9 @@ VIDIOC_QUERYCAP = 0x80685600
 V4L2_CAP_DEVICE_CAPS = 0x80000000
 V4L2_CAP_VIDEO_CAPTURE = 0x00000001
 V4L2_CAP_VIDEO_CAPTURE_MPLANE = 0x00001000
-WINDOWS_CAMERA_INSTALL = (
-    'python -m pip install "opencv-python>=4.13.0.92,<5" "cv2-enumerate-cameras>=1.4,<2"'
+INDEXED_CAMERA_INSTALL = (
+    ('python' if sys.platform == 'win32' else 'python3') +
+    ' -m pip install "opencv-python>=4.13.0.92,<5" "cv2-enumerate-cameras>=1.4,<2"'
 )
 
 
@@ -103,16 +106,16 @@ def query_capture(device: Path) -> tuple[str, str] | None:
 
 
 def discover_cameras(sys_class: Path = Path("/sys/class/video4linux"),
-                     dev_root: Path = Path("/dev")) -> tuple[list[Camera], list[str]]:
+                     dev_root: Path = Path("/dev")) -> tuple[list[Camera], dict[Path, OSError]]:
     by_id = aliases(dev_root / "v4l/by-id")
     by_path = aliases(dev_root / "v4l/by-path")
-    cameras, issues = [], []
+    cameras, issues = [], {}
     for entry in sorted(sys_class.glob("video*"), key=lambda p: int(p.name[5:])):
         device = dev_root / entry.name
         try:
             info = query_capture(device)
         except OSError as exc:
-            issues.append(f"{device}: {exc.strerror or exc}")
+            issues[device] = exc
             continue
         if info is not None:
             name, bus = info
@@ -130,7 +133,7 @@ def discover_cameras(sys_class: Path = Path("/sys/class/video4linux"),
 def print_cameras(cameras: list[Camera]) -> None:
     print("영상 입력 카메라 (목록 조회는 영상을 스트리밍하지 않습니다):")
     for index, camera in enumerate(cameras, 1):
-        label = " [Milly 그리퍼 카메라 후보 — 납품 모델 USB 정보 일치]" if camera.gripper_candidate else ""
+        label = " [Milly 그리퍼 카메라 후보 - 납품 모델 USB 정보 일치]" if camera.gripper_candidate else ""
         print(f"  [{index}] {camera.name}{label}")
         print(f"      장치: {camera.device} | USB: {camera.usb_id or '-'} | 위치: {camera.bus}")
         if camera.manufacturer or camera.product or camera.serial:
@@ -139,12 +142,26 @@ def print_cameras(cameras: list[Camera]) -> None:
         if camera.duplicate_serial:
             print("      시리얼 중복: 같은 모델 여러 대가 같은 값을 사용합니다. by-path로 구분하세요.")
         if camera.by_id:
-            suffix = " (시리얼 중복 — 개체 구분에 사용 불가)" if camera.duplicate_serial else ""
+            suffix = " (시리얼 중복 - 개체 구분에 사용 불가)" if camera.duplicate_serial else ""
             print(f"      by-id: {camera.by_id}{suffix}")
         if camera.by_path:
             print(f"      by-path (권장): {camera.by_path}")
-    if not cameras:
-        print("  영상 입력 장치가 없습니다. USB 연결과 장치 접근 권한을 확인하세요.")
+
+
+def report_camera_issues(issues: dict[Path, OSError]) -> None:
+    for device, error in issues.items():
+        print(f"장치 조회 실패: {device}: {error.strerror or error}", file=sys.stderr)
+    if any(isinstance(error, PermissionError) for error in issues.values()):
+        print(
+            "위 장치에 접근할 권한이 없습니다. 먼저 데스크톱에 로그인해 다시 확인하세요.\n"
+            "  ls -l /dev/video*\n"
+            "  id -nG\n"
+            "장치 그룹이 video이고 계정에 이 그룹이 없으면 다음 명령으로 권한을 추가할 수 있습니다.\n"
+            '  sudo usermod -aG video "$USER"\n'
+            "로그아웃 후 다시 로그인하세요. SSH는 재접속한 뒤 목록을 확인하세요.\n"
+            "  python3 examples/python/camera_preview.py --list",
+            file=sys.stderr,
+        )
 
 
 def select_camera(cameras: list[Camera], device: str | None) -> tuple[Camera, Path] | None:
@@ -158,7 +175,7 @@ def select_camera(cameras: list[Camera], device: str | None) -> tuple[Camera, Pa
                 if camera.duplicate_serial and Path(device).parent.name == "by-id":
                     raise RuntimeError("시리얼이 중복되어 by-id로 개체를 구분할 수 없습니다. --list의 by-path를 지정하세요.")
                 return camera, Path(device)
-        raise RuntimeError(f"영상 입력 카메라가 아닙니다: {device}. --list로 이름과 권한을 확인하세요.")
+        raise RuntimeError(f"선택한 카메라를 사용할 수 없습니다: {device}. --list로 이름과 권한을 확인하세요.")
     if not cameras:
         raise RuntimeError("사용할 카메라가 없습니다. USB 연결과 /dev/video* 접근 권한을 확인하세요.")
     print("HBVCAM Camera / USB 0bdc:8088가 납품 모델 후보입니다. 영상으로 확인하세요.")
@@ -199,23 +216,26 @@ def preview(camera: Camera, device: Path, args: argparse.Namespace) -> None:
     try:
         import cv2
     except ImportError as exc:
-        raise RuntimeError("OpenCV가 필요합니다: python -m pip install 'opencv-python>=4.8,<5'") from exc
+        raise RuntimeError("OpenCV가 필요합니다: python3 -m pip install 'opencv-python>=4.8,<5'") from exc
     show_preview(cv2, str(device), cv2.CAP_V4L2, camera.device.name, args)
 
 
-def run_windows(args: argparse.Namespace) -> int:
+def run_indexed_camera(args: argparse.Namespace) -> int:
+    windows = sys.platform == "win32"
+    system = "Windows" if windows else "macOS"
     try:
         import cv2
         from cv2_enumerate_cameras import enumerate_cameras
     except ImportError as exc:
-        raise RuntimeError(f"Windows 카메라 예제에 필요한 패키지를 설치하세요: {WINDOWS_CAMERA_INSTALL}") from exc
+        raise RuntimeError(f"{system} 카메라 예제에 필요한 패키지를 설치하세요: {INDEXED_CAMERA_INSTALL}") from exc
 
-    cameras = enumerate_cameras(cv2.CAP_MSMF)
+    backend = cv2.CAP_MSMF if windows else cv2.CAP_AVFOUNDATION
+    cameras = enumerate_cameras(backend)
     print("영상 입력 카메라 (목록 조회는 영상을 스트리밍하지 않습니다):")
     for number, camera in enumerate(cameras, 1):
         print(f"  [{number}] {camera.name}")
     if not cameras:
-        raise RuntimeError("영상 입력 장치가 없습니다. USB 연결과 Windows 카메라 권한을 확인하세요.")
+        raise RuntimeError(f"영상 입력 장치가 없습니다. USB 연결과 {system} 카메라 권한을 확인하세요.")
     if args.list:
         return 0
 
@@ -302,26 +322,29 @@ def positive_float(value: str) -> float:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="USB 카메라 선택 및 실시간 영상 (Linux·Windows, 로봇 연결 불필요)")
+    parser = argparse.ArgumentParser(description="USB 카메라 선택 및 실시간 영상 (Linux·Windows·macOS)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--list", action="store_true", help="영상 입력 장치 정보만 조회")
-    mode.add_argument("--device", metavar="DEVICE", help="--list에서 확인한 Linux 경로 또는 Windows 목록 번호")
+    mode.add_argument("--device", metavar="DEVICE", help="--list에서 확인한 Linux 경로 또는 Windows·macOS 목록 번호")
     parser.add_argument("--width", type=positive_int, default=1280, help="요청 영상 너비 (기본: 1280)")
     parser.add_argument("--height", type=positive_int, default=720, help="요청 영상 높이 (기본: 720)")
     parser.add_argument("--fps", type=positive_float, default=30, help="요청 FPS (기본: 30)")
     parser.add_argument("--duration", type=positive_float, help="지정한 초 후 자동 종료")
     args = parser.parse_args(argv)
     try:
-        if sys.platform == "win32":
-            return run_windows(args)
+        if sys.platform in {"win32", "darwin"}:
+            return run_indexed_camera(args)
         if sys.platform != "linux":
-            raise RuntimeError("이 예제는 Linux와 Windows를 지원합니다.")
+            raise RuntimeError("이 예제는 Linux, Windows, macOS를 지원합니다.")
         cameras, issues = discover_cameras()
+        report_camera_issues(issues)
+        if not cameras:
+            if not issues:
+                print("영상 입력 장치가 없습니다. USB 연결을 확인하세요.", file=sys.stderr)
+            return 1
         print_cameras(cameras)
-        for issue in issues:
-            print(f"장치 조회 실패: {issue}", file=sys.stderr)
         if args.list:
-            return 0 if cameras else 1
+            return 0
         selected = select_camera(cameras, args.device)
         if selected is None:
             return 0

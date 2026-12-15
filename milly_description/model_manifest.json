@@ -27,7 +27,16 @@
     "J4.stl": "65feb706f847badedff60b050704d90ef943729f6e6fd98e0ff2fc5b4691eecb",
     "J5.stl": "cdc8d33eeb37d35522f96eb2d78b97bf6dc0b3ed1d536eb4e7d52447ddff0b2a",
     "J6.stl": "41ba3e9017a3891961473f4f0db6388bc19036145f5ddffaf5984f5bd834c1c0",
-    "J7.stl": "0dca3663ecc12845540702e0e1250fbb49f17e4940794e6ca39a1447d7fd0d33"
+    "J7.stl": "0dca3663ecc12845540702e0e1250fbb49f17e4940794e6ca39a1447d7fd0d33",
+    "visual/Gripper_Hand_L.dae": "7ae3c98c3c13104be23f29225b1f25abcb38fa3dbdda7fa0fc5daedd47eac2e3",
+    "visual/Gripper_Hand_R.dae": "bedc455b704d7fb51e755aa052e76435129d9f03c6aed89ff0e5ec6d8bb9b592",
+    "visual/J1.dae": "28f084bad69b88414ffab5369f786b428ad43be9c29402bafeb4614cd6ec5beb",
+    "visual/J2.dae": "09226029571ebee6692114e9bac5f14a511617d194892137b695eec19c41b4ed",
+    "visual/J3.dae": "de66d8d61b99ee0d47ac94dd51beab05e248350e0ca747c47c0d5b95c9eda163",
+    "visual/J4.dae": "73be1951a7929f1f99ca170edea229c177fe807642934face6e117db1d1cdf6d",
+    "visual/J5.dae": "fa454813f25118fd76d7e364b558928ee3c390c245709a1e309b53b9ebfddfba",
+    "visual/J6.dae": "29bcc9d5aa88ec497b7f071086f1efd5bd1463f5757196ade392fe43a7ae2e36",
+    "visual/J7.dae": "84aba7904cd039274e10f0b1384613ea465e527a9430f3292581a122c5d13bf0"
   },
   "limit_only_revision": {
     "kind": "joint_position_limits_only",

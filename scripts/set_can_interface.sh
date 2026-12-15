@@ -1,4 +1,5 @@
 #!/bin/bash
+set -e
 
 # Linux can0 setup
 

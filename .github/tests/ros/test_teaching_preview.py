@@ -1,4 +1,4 @@
-"""Optional teaching SDK + Humble integration. Fake DXL only; never opens USB/CAN."""
+"""Teaching SDK and ROS integration with fake DXL. Never opens USB/CAN."""
 import importlib.util
 import json
 import math

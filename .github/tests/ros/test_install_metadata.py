@@ -13,7 +13,8 @@ spec.loader.exec_module(cleaner)
 
 
 def metadata(site, version, *, preview=True, name='milly-sdk-ros', kind='egg-info'):
-    path = site/f'milly_sdk_ros-{version}-py3.10.{kind}'
+    python = site.parent.name.removeprefix('python')
+    path = site/f'milly_sdk_ros-{version}-py{python}.{kind}'
     path.mkdir(parents=True)
     (path/('PKG-INFO' if kind == 'egg-info' else 'METADATA')).write_text(
         f'Name: {name}\nVersion: {version}\n')
@@ -23,12 +24,14 @@ def metadata(site, version, *, preview=True, name='milly-sdk-ros', kind='egg-inf
     return path
 
 
-@pytest.fixture
-def installation(tmp_path):
+@pytest.fixture(params=['3.10', '3.12'])
+def installation(tmp_path, monkeypatch, request):
+    version = request.param
+    monkeypatch.setattr(cleaner, 'version_info', tuple(map(int, version.split('.'))))
     package = tmp_path/'ros/src/milly_sdk_ros/package.xml'
     package.parent.mkdir(parents=True)
     package.write_text('<package><name>milly_sdk_ros</name><version>1.0.0</version></package>')
-    site = tmp_path/'install/milly_sdk_ros/lib/python3.10/site-packages'
+    site = tmp_path/'install/milly_sdk_ros/lib'/f'python{version}'/'site-packages'
     old = metadata(site, '0.1.0', preview=False)
     return tmp_path, site, old
 
@@ -41,9 +44,11 @@ def test_upgrade_removes_old_metadata_and_resolves_preview(installation, monkeyp
     module = site/'milly_sdk_ros'
     module.mkdir()
     (module/'user.txt').write_text('keep')
+    other_python = 'python3.12' if site.parent.name == 'python3.10' else 'python3.10'
+    other_python_metadata = metadata(site.parent.parent/other_python/site.name, '0.1.0')
     monkeypatch.syspath_prepend(str(site))
     assert cleaner.clean(root) == [old.name]
-    assert not old.exists() and current.exists() and other.exists()
+    assert not old.exists() and current.exists() and other.exists() and other_python_metadata.exists()
     assert (module/'user.txt').read_text() == 'keep'
     selected = distribution('milly-sdk-ros')
     assert selected.version == '1.0.0'
@@ -66,7 +71,7 @@ def test_incomplete_current_install_does_not_remove_old_metadata(installation, f
 def test_symlinked_metadata_is_never_followed(installation):
     root, site, old = installation
     metadata(site, '1.0.0')
-    linked = site/'milly_sdk_ros-0.2.0-py3.10.egg-info'
+    linked = site/'milly_sdk_ros-0.2.0.egg-info'
     linked.symlink_to(old, target_is_directory=True)
     with pytest.raises(ValueError, match='non-directory ROS metadata'):
         cleaner.clean(root)
@@ -82,7 +87,7 @@ def test_symlinked_install_parent_is_never_followed(installation):
     installed.symlink_to(saved, target_is_directory=True)
     with pytest.raises(ValueError, match='symlinked ROS install path'):
         cleaner.clean(root)
-    assert (saved/'lib/python3.10/site-packages'/old.name).exists()
+    assert (saved/old.relative_to(installed)).exists()
 
 
 def test_unrecognized_metadata_prevents_cleanup(installation):

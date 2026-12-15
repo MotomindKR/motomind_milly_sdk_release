@@ -15,92 +15,309 @@ jobs:
   bundle:
     name: Bundle integrity
     runs-on: ubuntu-22.04
+    outputs:
+      wheel_matrix: ${{ steps.matrix.outputs.value }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           lfs: true
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.10'
       - run: python -m pip install pyyaml
+      - run: git lfs fsck
       - run: python scripts/ci/verify_release.py
+      - name: Validate published OS commands and required examples
+        run: python scripts/ci/documented_cli.py --validate
+      - name: Select release wheel test jobs
+        id: matrix
+        run: |
+          matrix="$(python scripts/ci/wheel_matrix.py)"
+          printf 'value=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
       - name: Teaching USB setup without system changes
         run: |
+          bash -n scripts/set_can_interface.sh
           bash -n scripts/setup_teaching_usb.sh
           bash scripts/setup_teaching_usb.sh --dry-run
   wheels:
-    name: Wheel Python ${{ matrix.python }}
+    name: Wheels (${{ matrix.runner }}, ${{ matrix.arch }}, Python ${{ matrix.python }})
     needs: bundle
-    runs-on: ubuntu-22.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONNOUSERSITE: '1'
+      PYTHONUTF8: '1'
+      MUJOCO_GL: disable
+      MOTOMIND_MILLY_LOG_DIR: .ci-results/sdk-logs
     strategy:
       fail-fast: false
-      matrix:
-        python: ['3.10', '3.11', '3.12']
+      matrix: ${{ fromJSON(needs.bundle.outputs.wheel_matrix) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           lfs: true
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
+        if: runner.os != 'macOS'
         with:
           python-version: ${{ matrix.python }}
-      - name: Install only release wheels and their declared dependencies
-        run: python scripts/ci/install_wheels.py --with-teaching
-      - run: python -m pip check
-      - run: python scripts/ci/smoke_wheel.py
-      - name: Teaching example without hardware
+          architecture: ${{ matrix.arch }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: runner.os == 'macOS'
+        with:
+          version: '0.13.13'
+          enable-cache: false
+      - name: Install native Linux runtime dependencies
+        if: runner.os == 'Linux'
         run: |
-          python examples/python/dxl_only.py --fake --auto-start --duration 0.1
-          python examples/python/milly_teleop.py --help
-      - name: Camera example without SDK or OpenCV imports
-        run: python -S examples/python/camera_preview.py --help
-  ros:
-    name: ROS2 Humble
+          sudo apt-get update
+          sudo apt-get install -y libgomp1 libusb-1.0-0
+      # Default distro Pythons run in the separate clean Ubuntu jobs below.
+      - name: Native user install and documented CLI on additional Linux Pythons
+        id: native_cli
+        if: >-
+          runner.os == 'Linux' &&
+          !(matrix.runner == 'ubuntu-22.04' && matrix.python == '3.10') &&
+          !(matrix.runner == 'ubuntu-24.04' && matrix.python == '3.12')
+        env:
+          EXPECTED_PYTHON: ${{ matrix.python }}
+        run: |
+          python3 -c 'import os,sys; assert sys.version.split()[0].rsplit(".", 1)[0] == os.environ["EXPECTED_PYTHON"]'
+          python3 scripts/ci/check_user_install.py --quick
+      - name: Create a clean virtual environment
+        id: venv
+        env:
+          WHEEL_PYTHON_VERSION: ${{ matrix.python }}
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            uv venv --seed --managed-python --python "$WHEEL_PYTHON_VERSION" .venv_ci
+            path_python=.venv_ci/bin/python
+          else
+            python -m venv .venv_ci
+            path_python=python
+          fi
+          "$path_python" -c "import os, pathlib, sys; path = pathlib.Path('.venv_ci', 'Scripts' if sys.platform == 'win32' else 'bin').resolve(); pathlib.Path(os.environ['GITHUB_PATH']).write_text(f'{path}\n', encoding='utf-8')"
+          mkdir -p .ci-results
+      - name: Install only release wheels and their declared dependencies
+        id: install
+        env:
+          WHEEL_PYTHON_VERSION: ${{ matrix.python }}
+          WHEEL_ARCH: ${{ matrix.arch }}
+        run: |
+          python - <<'PY' | tee .ci-results/runtime.txt
+          import os, platform, sys
+
+          assert sys.prefix != sys.base_prefix
+          assert f'{sys.version_info.major}.{sys.version_info.minor}' == os.environ['WHEEL_PYTHON_VERSION']
+          architecture = platform.machine().lower()
+          assert {'amd64': 'x64', 'x86_64': 'x64'}.get(architecture, architecture) == os.environ['WHEEL_ARCH']
+          print(platform.platform(), platform.machine(), sys.version)
+          PY
+          python scripts/ci/install_wheels.py
+          python -m pip check
+      - name: Run documented Python commands through PATH
+        id: cli
+        run: python scripts/ci/documented_cli.py
+      - name: Check installed imports, motion and teaching APIs
+        id: smoke
+        run: python scripts/ci/smoke_wheel.py
+      - name: Install binary test dependencies
+        id: dependencies
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          python -m pip install --only-binary=:all: 'pytest>=7,<9' \
+            'mujoco==3.14.0; python_version < "3.11"' \
+            'mujoco-core==4.1.0; python_version >= "3.11"'
+          python -m pip check
+          python -m pip freeze --all | tee .ci-results/pip-freeze.txt
+      - name: Run README examples with Fake CAN and fake device discovery
+        id: examples
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: python -m pytest -v scripts/ci/test_readme_examples.py --junitxml=.ci-results/readme-examples.xml
+      - name: Run Python SDK guide with fake devices
+        id: python_guide
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: python -m pytest -v scripts/ci/test_python_guide.py --junitxml=.ci-results/python-guide.xml
+      - name: Verify released model and gravity in headless MuJoCo
+        id: mujoco
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: python -m pytest -v -o junit_family=xunit1 scripts/ci/test_mujoco_model.py --junitxml=.ci-results/mujoco.xml
+      - name: Write runner and check results
+        if: always()
+        run: |
+          {
+            echo '### ${{ matrix.runner }} / ${{ matrix.arch }} / CPython ${{ matrix.python }}'
+            if [[ -f .ci-results/runtime.txt ]]; then
+              echo
+              cat .ci-results/runtime.txt
+            fi
+            echo
+            echo '| Check | Result |'
+            echo '| --- | --- |'
+            echo '| Additional Linux native smoke | ${{ steps.native_cli.outcome }} |'
+            echo '| Documented CLI | ${{ steps.cli.outcome }} |'
+            echo '| Clean virtual environment | ${{ steps.venv.outcome }} |'
+            echo '| Manifest wheels and pip check | ${{ steps.install.outcome }} |'
+            echo '| SDK and teaching smoke | ${{ steps.smoke.outcome }} |'
+            echo '| Test dependencies | ${{ steps.dependencies.outcome }} |'
+            echo '| README examples | ${{ steps.examples.outcome }} |'
+            echo '| Python SDK guide | ${{ steps.python_guide.outcome }} |'
+            echo '| Headless MuJoCo | ${{ steps.mujoco.outcome }} |'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload interpreter, dependencies, SDK logs and test results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: results-${{ matrix.runner }}-${{ matrix.arch }}-python${{ matrix.python }}
+          path: .ci-results/
+          include-hidden-files: true
+  linux-user-install:
+    name: User install (Ubuntu ${{ matrix.version }})
     needs: bundle
-    runs-on: ubuntu-22.04
-    container: ros:humble-ros-base-jammy
+    runs-on: ubuntu-${{ matrix.version }}
+    container: ubuntu:${{ matrix.version }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '22.04'
+            glib: libglib2.0-0
+          - version: '24.04'
+            glib: libglib2.0-0t64
+    steps:
+      - name: Install the distro Python and runtime packages
+        env:
+          GLIB: ${{ matrix.glib }}
+        run: |
+          apt-get update
+          apt-get install -y git git-lfs python3-pip python3-yaml libusb-1.0-0 libgomp1 libgl1 "$GLIB"
+          useradd --create-home --shell /bin/bash milly-ci
+      - uses: actions/checkout@v6
+        with:
+          lfs: true
+          persist-credentials: false
+      - name: Install from the Git LFS checkout
+        if: matrix.version == '22.04'
+        run: runuser -u milly-ci -- python3 scripts/ci/check_user_install.py --distro
+      - name: Unpack and install the public release archive
+        if: matrix.version == '24.04'
+        shell: bash
+        run: |
+          work="$(runuser -u milly-ci -- mktemp -d)"
+          python3 scripts/ci/package_release.py --out "$work/archive"
+          cd "$work/archive"
+          sha256sum -c SHA256SUMS
+          mkdir "$work/unpacked"
+          tar -xzf motomind-milly-sdk-*.tar.gz -C "$work/unpacked"
+          cd "$work/unpacked"/motomind-milly-sdk-*
+          python3 scripts/ci/verify_release.py
+          runuser -u milly-ci -- python3 scripts/ci/check_user_install.py --distro
+  desktop-user-install:
     env:
-      PYTHONNOUSERSITE: '1'
+      PYTHONUTF8: '1'
+    name: User install (${{ matrix.runner }})
+    needs: bundle
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            arch: x64
+          - runner: macos-15
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          lfs: true
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+          architecture: ${{ matrix.arch }}
+      - name: Run Windows per-user install, CLI and fake examples
+        if: runner.os == 'Windows'
+        run: python scripts/ci/check_user_install.py
+      - name: Run macOS per-user install, CLI and fake examples
+        if: runner.os == 'macOS'
+        run: python3 scripts/ci/check_user_install.py
+  ros:
+    name: ROS2 ${{ matrix.distro }} (Ubuntu ${{ matrix.ubuntu }})
+    needs: bundle
+    runs-on: ubuntu-${{ matrix.ubuntu }}
+    container: ${{ matrix.image }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: humble
+            ubuntu: '22.04'
+            image: ros:humble-ros-base-jammy
+          - distro: jazzy
+            ubuntu: '24.04'
+            image: ros:jazzy-ros-base-noble
+    env:
       ROS_LOCALHOST_ONLY: '1'
       ROS_DOMAIN_ID: '173'
+      ROS_SETUP: scripts/setup_ros_${{ matrix.distro }}.sh
+      LIBGL_ALWAYS_SOFTWARE: '1'
     defaults:
       run:
         shell: bash
     steps:
-      - name: Install Git LFS before checkout
+      - name: Install Git LFS and the virtual display
         run: |
           apt-get update
-          apt-get install -y git-lfs
-      - uses: actions/checkout@v4
+          apt-get install -y git-lfs xvfb xauth xdotool
+      - uses: actions/checkout@v6
         with:
           lfs: true
           persist-credentials: false
-      - name: Install through the public ROS Humble setup script
+      - name: Install through the public ROS setup script
         run: |
-          bash scripts/setup_ros_humble.sh
-          .venv_ros/bin/python -m pip install 'pytest>=7,<9'
-          .venv_ros/bin/python scripts/ci/install_wheels.py --with-teaching
-          .venv_ros/bin/python -m pip check
-      - name: Test installed services, topics and lifecycle without CAN
+          bash "$ROS_SETUP"
+          bash "$ROS_SETUP" --dry-run
+          source scripts/ros_env.sh
+          if [[ "$ROS_DISTRO" == jazzy ]]; then export PIP_BREAK_SYSTEM_PACKAGES=1; fi
+          python3 -m pip install --user 'pytest>=7,<9'
+          python3 -m pip check
+      - name: Test the installed ROS guide, services, topics and fake RViz preview
         run: |
           set -euo pipefail
           source scripts/ros_env.sh
-          export PYTHONPATH=".github/tests/ros:$PYTHONPATH"
-          python -m pytest -q .github/tests/ros --junitxml=ros-test-results.xml
-          python scripts/check_ros_install.py
-          bash scripts/setup_ros_humble.sh --dry-run
+          python3 -c 'import sys; assert sys.prefix == sys.base_prefix == "/usr"'
+          export PYTHONPATH=".github/tests/ros${PYTHONPATH:+:$PYTHONPATH}"
+          xvfb-run -a python3 -m pytest -q .github/tests/ros --junitxml=ros-test-results.xml
+          python3 scripts/check_ros_install.py
       - name: Reinstall the same bundle through the public setup script
-        run: bash scripts/setup_ros_humble.sh
+        run: bash "$ROS_SETUP"
+      - name: Upload installed ROS test results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: results-ros-${{ matrix.distro }}-ubuntu-${{ matrix.ubuntu }}
+          path: ros-test-results.xml
   gate:
     name: Release gate
     if: always()
-    needs: [bundle, wheels, ros]
+    needs: [bundle, wheels, linux-user-install, desktop-user-install, ros]
     runs-on: ubuntu-22.04
     steps:
       - name: Require every validation job to pass
         env:
           BUNDLE: ${{ needs.bundle.result }}
           WHEELS: ${{ needs.wheels.result }}
+          LINUX_USER_INSTALL: ${{ needs.linux-user-install.result }}
+          DESKTOP_USER_INSTALL: ${{ needs.desktop-user-install.result }}
           ROS: ${{ needs.ros.result }}
-        run: test "$BUNDLE" = success && test "$WHEELS" = success && test "$ROS" = success
+        run: |
+          test "$BUNDLE" = success && test "$WHEELS" = success &&
+            test "$LINUX_USER_INSTALL" = success && test "$DESKTOP_USER_INSTALL" = success &&
+            test "$ROS" = success

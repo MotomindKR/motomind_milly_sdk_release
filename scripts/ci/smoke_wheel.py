@@ -21,8 +21,12 @@ assert robot_model_version == version('motomind-robot-model') == manifest['robot
 assert mm.MotorState().feedback_age_s == -1.0
 extension = '.pyd' if sys.platform == 'win32' else '.so'
 assert _motion_gravity.__file__.endswith(extension)
-if sys.platform == 'win32':
+if sys.platform in {'win32', 'darwin'}:
+    import libusb_package
+
     assert _core.HAS_GSUSB
+    assert callable(_core._build_verified_gsusb_manager)
+    assert libusb_package.get_libusb1_backend() is not None
 for name in ('move_j', 'move_p', 'move_mit'):
     assert inspect.signature(getattr(mm.Arm, name)).parameters['gravity_compensation'].default is False
 for module in ('identity', 'monitor'):

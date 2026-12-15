@@ -7,8 +7,10 @@ push it and it moves freely, staying where you leave it. ``set_robot_model()``
 automatically applies the locked factory ``milly_cal.yaml`` mass/COM values;
 raw URDF inertials are never used by this public FLOAT path.
 
-  .venv/bin/python examples/python/gravity_float.py --product-id MILLY_ABCD
-  .venv/bin/python examples/python/gravity_float.py --product-id MILLY_ABCD --gui=false
+  python3 examples/python/gravity_float.py --product-id MILLY_ABCD  # Linux / macOS
+  python examples/python/gravity_float.py --product-id MILLY_ABCD  # Windows
+  python3 examples/python/gravity_float.py --product-id MILLY_ABCD --gui=false  # Linux / macOS
+  python examples/python/gravity_float.py --product-id MILLY_ABCD --gui=false  # Windows
 
 Ctrl-C normally ramps damping to zero over 10 seconds before closing CAN.
 Support or park the arm throughout shutdown, including after a fault.
@@ -63,7 +65,7 @@ def main() -> int:
             print("! enable failed")
             return 1
         arm.float_mode()  # public API -> FLOAT (factory-calibrated gravity comp ON)
-        print("\nFLOAT (gravity comp ON) — drag the arm; it holds itself against "
+        print("\nFLOAT (gravity comp ON) - drag the arm; it holds itself against "
               "gravity. Ctrl-C to quit.")
         while True:
             time.sleep(0.1)

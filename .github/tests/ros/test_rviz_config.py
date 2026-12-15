@@ -61,3 +61,22 @@ def test_visual_palette_changes_only_visual_materials():
             for material in visual.findall("material"):
                 visual.remove(material)
     assert ET.tostring(before) == ET.tostring(after)
+
+
+def test_rviz_selects_colored_visual_and_keeps_collision(tmp_path):
+    meshes = tmp_path / "meshes" / "visual"
+    meshes.mkdir(parents=True)
+    colored = meshes / "J1.dae"
+    colored.touch()
+    original = """<robot name="milly"><link name="base_link">
+      <visual><origin xyz="0 0 1"/><geometry><mesh filename="J1.stl" scale="0.001 0.001 0.001"/></geometry></visual>
+      <collision><geometry><mesh filename="J1.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+    </link></robot>"""
+    before = ET.fromstring(original)
+    result = style_robot_description(original, tmp_path)
+    after = ET.fromstring(result)
+    assert style_robot_description(result, tmp_path) == result
+    assert after.find("link/visual/material") is None
+    assert after.find("link/visual/geometry/mesh").get("filename") == colored.as_uri()
+    after.find("link/visual/geometry/mesh").set("filename", "J1.stl")
+    assert ET.tostring(after) == ET.tostring(before)

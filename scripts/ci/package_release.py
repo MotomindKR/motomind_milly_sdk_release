@@ -15,7 +15,7 @@ root = Path(__file__).resolve().parents[2]
 manifest = json.loads((root/'.github/release_manifest.json').read_text())
 verify_manifest(root, manifest)
 a.out.mkdir(parents=True, exist_ok=True)
-name = f"motomind-milly-sdk-{manifest['sdk_version']}-linux-x86_64"
+name = f"motomind-milly-sdk-{manifest['sdk_version']}"
 archive = a.out/(name+'.tar.gz')
 with tarfile.open(archive, 'x:gz') as tar:
     for path in sorted([*manifest['files'], '.github/release_manifest.json']):

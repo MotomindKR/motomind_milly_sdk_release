@@ -1,7 +1,6 @@
 # ROS2 가이드
 
-Ubuntu 22.04 / x86_64 / Humble / Python 3.10 지원. Jazzy는 지원 예정입니다.
-Milly ROS2 인터페이스는 Linux 전용입니다. Windows에서는 [Python SDK](INSTALL_WINDOWS.md)를 사용하세요.
+Milly ROS 2 인터페이스는 Ubuntu x86_64에 배포합니다. Windows와 macOS에서는 Python SDK를 사용하세요. [Windows 설치](INSTALL_WINDOWS.md) · [macOS 설치](INSTALL_MACOS.md)
 명령은 **release 루트** 기준입니다. `MILLY_ABCD`를 실제 제품 ID로 바꾸세요.
 같은 로봇에는 제어 프로그램 하나만 실행하세요. move_j·move_p·MIT는 충돌 검사를 하지 않습니다.
 
@@ -9,16 +8,27 @@ Milly ROS2 인터페이스는 Linux 전용입니다. Windows에서는 [Python SD
 
 처음 설치하거나 같은 버전을 다시 설치할 때:
 
-ROS Humble이 설치된 Ubuntu 22.04의 새 Bash 터미널에서 진행합니다.
-Humble이 없다면 [공식 Ubuntu 설치 안내](https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html)를 먼저 따르세요.
+Ubuntu에 대응하는 ROS 2를 먼저 설치하고 새 Bash 터미널에서 진행합니다. Milly 설치 스크립트는 이미 설치된 ROS 2 환경에 SDK와 ROS 패키지를 추가합니다.
+
+| Ubuntu x86_64 | ROS 2 / 시스템 Python | ROS 2 설치 안내 |
+| --- | --- | --- |
+| 22.04 LTS | Humble / 3.10 | [Humble Ubuntu DEB 설치](https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html) |
+| 24.04 LTS | Jazzy / 3.12 | [Jazzy Ubuntu DEB 설치](https://docs.ros.org/en/jazzy/Installation/Ubuntu-Install-Debs.html) |
+
 Python SDK용 venv·Conda는 활성화하지 않습니다. Git으로 받았다면 먼저
 [Git LFS 모델 다운로드](INSTALL_LINUX_AMD64.md)를 완료하세요.
 
 ```bash
+# Ubuntu 22.04 / Humble
 bash scripts/setup_ros_humble.sh
 ```
 
-결과: SDK 설치 → ROS 빌드 → 설치 검사. [CAN 설정](INSTALL_LINUX_AMD64.md#can-연결)
+```bash
+# Ubuntu 24.04 / Jazzy
+bash scripts/setup_ros_jazzy.sh
+```
+
+설치 스크립트는 시스템 Python의 사용자 경로에 SDK를 설치한 뒤 ROS 빌드와 설치 검사를 진행합니다. [CAN 설정](INSTALL_LINUX_AMD64.md#can-연결)
 
 제품 ID 확인 — CAN 설정 후, 드라이버 실행 전:
 
@@ -28,7 +38,7 @@ ros2 run milly_sdk_ros discover --interface can0
 ```
 
 결과: 연결된 제품 ID와 인터페이스 출력(예: `MILLY_ABCD on can0`).
-**새 터미널마다 `source scripts/ros_env.sh`로 `.venv_ros`와 ROS 환경을 활성화하세요.**
+**새 터미널마다 `source scripts/ros_env.sh`를 실행하세요.**
 
 터미널 A — 드라이버:
 
@@ -65,14 +75,14 @@ ros2 service call /milly/MILLY_ABCD/enable std_srvs/srv/Trigger '{}'
 ```bash
 # 위 드라이버 대신 실행: 모터 GUI OFF, RViz ON
 ros2 launch milly_sdk_bringup bringup.launch.py product_id:=MILLY_ABCD motor_gui:=false gui:=true
-ros2 param get /milly/MILLY_ABCD/milly_driver publish_rate_hz
+ros2 param get /milly/MILLY_ABCD/milly_driver publish_rate_hz --no-daemon --spin-time 2
 ```
 
 기본 설정의 조회 결과는 `Double value is: 30.0`입니다. 드라이버가 실행 중이어야 합니다.
 
 ## 2. 요청 형식
 
-[관절·게인·속도·토크 범위와 적용 조건](milly_description/README.md)은 Python SDK와 공통입니다.
+[관절·게인·속도·토크 범위와 적용 조건](milly_model.md)은 Python SDK와 공통입니다.
 
 | 요청 | 형식 |
 | --- | --- |
@@ -99,11 +109,11 @@ ros2 service call /milly/MILLY_ABCD/set_gains milly_sdk_interfaces/srv/SetGains 
 ## 3. Topic — 피드백
 
 ```bash
-ros2 topic echo /milly/MILLY_ABCD/status --once
-ros2 topic echo /milly/MILLY_ABCD/motor_states --once --qos-reliability best_effort
-ros2 topic echo /milly/MILLY_ABCD/joint_states --once --qos-reliability best_effort
-ros2 topic echo /milly/MILLY_ABCD/flange_pose --once --qos-reliability best_effort
-ros2 topic hz /milly/MILLY_ABCD/motor_states
+ros2 topic echo /milly/MILLY_ABCD/status milly_sdk_interfaces/msg/DriverStatus --once
+ros2 topic echo /milly/MILLY_ABCD/motor_states milly_sdk_interfaces/msg/MotorStates --once --qos-reliability best_effort
+ros2 topic echo /milly/MILLY_ABCD/joint_states sensor_msgs/msg/JointState --once --qos-reliability best_effort
+ros2 topic echo /milly/MILLY_ABCD/flange_pose geometry_msgs/msg/PoseStamped --once --qos-reliability best_effort
+ros2 topic hz /milly/MILLY_ABCD/motor_states --spin-time 3
 ```
 
 | 토픽 | 타입 | 기대 결과 |
@@ -164,7 +174,7 @@ Running에서 1축 damping만 지정하는 예입니다. 전체 팔 중력보상
 
 ```bash
 ros2 topic pub --once /milly/MILLY_ABCD/move_mit milly_sdk_interfaces/msg/MitCommand '{motor_id: 1, position: 0.0, velocity: 0.0, torque_feedforward: 0.0, kp: [0.0], kd: [0.3], gravity_compensation: false}'
-ros2 topic echo /milly/MILLY_ABCD/status --once
+ros2 topic echo /milly/MILLY_ABCD/status milly_sdk_interfaces/msg/DriverStatus --once
 ```
 
 성공 응답은 없으며 `status.last_error`와 드라이버 로그를 확인합니다.
@@ -188,6 +198,7 @@ ros2 service call /milly/MILLY_ABCD/shutdown std_srvs/srv/Trigger '{}'
 Fault/전자식 정지 자체는 damping latch를 유지하며, 이후 shutdown에서 감쇠를 해제합니다.
 감쇠 도중 새 Fault가 발생하면 해제를 중단합니다.
 shutdown 후 터미널 A에서 Ctrl+C로 드라이버를 종료하세요. **터미널 A의 Ctrl+C만으로도 shutdown합니다.**
+드라이버와 함께 RViz를 열었다면 RViz 메뉴의 `File → Quit`으로 창을 닫은 뒤 Ctrl+C를 누르세요.
 명령을 보내는 터미널 B의 Ctrl+C나 timeout은 이동 취소가 아닙니다. damping은 기계식 고정이 아닙니다.
 
 힘을 완전히 풀려면 **팔을 지지하고**, Running 상태에서 disable하세요.
@@ -208,7 +219,7 @@ source scripts/ros_env.sh
 ros2 launch milly_sdk_description display.launch.py product_id:=MILLY_ABCD
 ```
 
-결과: 로봇 자세 표시. 창을 닫아도 드라이버는 유지됩니다. bringup의 `gui:=true`와 중복 실행하지 마세요.
+결과: 로봇 자세 표시. RViz 메뉴의 `File → Quit`으로 창을 닫고 이 터미널에서 Ctrl+C로 표시용 launch를 종료합니다. 드라이버는 유지됩니다. bringup의 `gui:=true`와 중복 실행하지 마세요.
 
 무구동 확인 — **다른 제어 프로그램을 종료하고 토크가 꺼진 팔을 지지한 뒤** 실행:
 
@@ -216,12 +227,12 @@ ros2 launch milly_sdk_description display.launch.py product_id:=MILLY_ABCD
 ros2 launch milly_sdk_description description_check.launch.py product_id:=MILLY_ABCD rviz_gui:=true motor_gui:=true
 ```
 
-결과: RViz·raw 위치 GUI, 손으로 움직인 관절이 함께 변합니다. Ctrl+C는 연결만 해제합니다.
+결과: RViz·raw 위치 GUI에서 손으로 움직인 관절이 함께 변합니다. RViz 창을 `File → Quit`으로 닫은 뒤 Ctrl+C를 누르면 위치 조회 연결이 해제됩니다.
 
 ```bash
 # 두 번째 터미널
 source scripts/ros_env.sh
-ros2 topic echo /milly/MILLY_ABCD/description_check/description_status
+ros2 topic echo /milly/MILLY_ABCD/description_check/description_status std_msgs/msg/String --full-length
 ```
 
 정상 수신 시 `feedback_valid: true`, missing/stale 목록은 비어 있습니다.
@@ -238,47 +249,48 @@ ros2 interface show milly_sdk_interfaces/msg/MitCommand
 ros2 action list -t
 ```
 
-ROS 소스 수정 후에는 드라이버를 종료하고 빌드합니다:
+ROS 소스를 수정한 뒤에는 드라이버를 종료하고 다시 빌드하세요.
 
 ```bash
 source scripts/ros_env.sh
-python -m colcon build --base-paths ros/src --cmake-args \
-  -DPython3_EXECUTABLE="$VIRTUAL_ENV/bin/python" -DPYTHON_EXECUTABLE="$VIRTUAL_ENV/bin/python"
+python3 -m colcon build --base-paths ros/src \
+  --build-base build/ros-native --install-base install/ros-native --cmake-args \
+  -DPython3_EXECUTABLE=/usr/bin/python3 -DPYTHON_EXECUTABLE=/usr/bin/python3
 source scripts/ros_env.sh
 ```
 
 | 증상 | 확인 |
 | --- | --- |
 | `ros2` / 패키지를 찾지 못함 | 새 터미널에서 `source scripts/ros_env.sh` |
-| SDK import / ROS 타입 오류 | 드라이버 종료 후 `bash scripts/setup_ros_humble.sh` |
+| SDK import / ROS 타입 오류 | 드라이버를 종료하고 사용 중인 배포판의 설치 스크립트를 다시 실행 |
 | `Git LFS model data is missing` / `mesh mismatch` | release 루트에서 `git lfs install` → `git lfs pull` 후 재설치. 일반 ZIP 대신 GitHub Releases의 배포 bundle 사용 |
-| `.venv_ros` / ROS 빌드 누락 | 앞선 설치 오류를 해결하고 `bash scripts/setup_ros_humble.sh`가 완료되는지 확인 |
+| ROS 빌드 누락 | [설치 단계](#1-설치시작)에서 사용 중인 배포판의 설치 스크립트가 완료되는지 확인 |
 | 로봇 검색 실패 | 전원·CAN·bitrate·제품 ID |
 | MISSING / STALE | status의 수신 경과시간 |
 | RViz transform 오류 | Fixed Frame=`제품ID/base_link`, TF Prefix=`제품ID` |
 
 ## 9. 교시장치 RViz 미리보기 (선택)
 
-교시장치의 위치로 가상 Milly를 표시합니다. 실제 Milly/CAN에 연결하지 않고 DXL 토크도 켜지 않습니다.
-ROS 설치 후 release 루트에서 teaching wheel을 추가 설치하세요:
+USB로 연결한 교시장치를 움직이면 RViz의 가상 Milly가 따라 움직입니다.
+미리보기는 교시장치의 위치만 읽습니다. 실제 Milly나 CAN에 연결하지 않고 DXL 토크도 켜지 않습니다.
+ROS 설치 스크립트가 교시 SDK를 함께 설치합니다.
 
 ```bash
 source scripts/ros_env.sh
-python -m pip install dist/teaching/*.whl
 
 # 포트 확인 (교시장치 종류에 따라 ttyUSB 또는 ttyACM)
 ls /dev/tty* | grep -E '/dev/tty(USB|ACM)[0-9]+$'
 
-# 실제 교시장치 위치만 읽기: port를 확인된 ttyUSB0/1 또는 ttyACM0/1 등으로 변경
+# port 값을 위에서 확인한 교시장치 포트로 변경
 ros2 launch milly_sdk_description teaching_preview.launch.py \
   profile:="$PWD/examples/python/configs/teleoperation_tool_setting_example.json" port:=/dev/ttyACM0
 ```
 
-USB 권한 설정은 [교시장치 예제 안내](examples/python/README.md)를 따릅니다.
+USB 권한 설정은 [교시장치 예제 안내](python_examples.md)를 따릅니다.
 통신이 끊기면 위치 출력을 중단하고 상태에 오류를 표시하며 자동 재연결하지 않습니다.
-다른 DXL 예제를 실행하기 전에 미리보기를 Ctrl+C로 종료하세요.
+다른 DXL 예제를 실행하기 전에 RViz 창을 `File → Quit`으로 닫고 미리보기를 Ctrl+C로 종료하세요.
 
 업데이트 후 `teaching_preview` 실행 시 `StopIteration`이 발생하면 제어·교시장치 프로그램을
-종료하고 `bash scripts/setup_ros_humble.sh`로 재설치하세요. 설치 스크립트는 ROS 빌드 후
+종료하고 사용 중인 배포판의 설치 스크립트를 다시 실행하세요. 설치 스크립트는 ROS 빌드 후
 남아 있는 구버전 패키지 정보를 정리하고 실행 항목을 확인합니다.
-새 터미널에서 `source scripts/ros_env.sh` 후 교시장치 wheel을 설치하고 미리보기를 실행하세요.
+새 터미널에서 `source scripts/ros_env.sh` 후 미리보기를 실행하세요.

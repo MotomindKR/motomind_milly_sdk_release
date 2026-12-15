@@ -9,7 +9,8 @@ ramping damping to zero over 10 seconds. Support or park the arm throughout.
 
 Milly RAW gripper: open = 2.11 rad, close = 0.0 rad (config range).
 
-  .venv/bin/python examples/python/gripper_test.py --product-id MILLY_ABCD
+  python3 examples/python/gripper_test.py --product-id MILLY_ABCD  # Linux / macOS
+  python examples/python/gripper_test.py --product-id MILLY_ABCD  # Windows
 
 Keys (press Enter after the letter):
   o        open   (2.11 rad)
@@ -98,7 +99,7 @@ def main() -> int:
                 else:
                     move_to(float(key))          # a bare number = target position
             except ValueError:
-                print(f"  unknown key {key!r} — o c <number> k s q")
+                print(f"  unknown key {key!r} - o c <number> k s q")
             except Exception as exc:
                 print(f"  refused: {exc}")
 

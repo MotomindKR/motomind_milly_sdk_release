@@ -2,6 +2,13 @@
 
 사용자에게 영향을 주는 변경 사항을 최신 버전부터 기록합니다.
 
+## 1.3.0
+
+- Linux x86_64 SDK와 로봇 모델을 각각 CPython 3.10~3.14용 통합 wheel로 제공합니다.
+- Apple Silicon용 Python SDK를 CPython 3.10~3.14 대상으로 추가합니다.
+- Ubuntu 24.04 x86_64와 시스템 Python 3.12에서 ROS2 Jazzy를 지원합니다.
+- RViz에서 SDK STL과 같은 형상의 색상 DAE를 표시합니다.
+
 ## 1.2.0
 
 - Windows 11용 Python SDK와 USB-CAN 연결을 베타로 제공합니다. 통합 wheel은 CPython 3.10~3.14 x64를 지원합니다.
