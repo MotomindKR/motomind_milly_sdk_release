@@ -22,7 +22,7 @@ def setup(context):
     description = share / "milly_description"
     urdf = description / "urdf" / "MILLY.urdf"
     robot = urdf.read_text().replace("package://milly_description/", description.as_uri() + "/")
-    robot = style_robot_description(robot)
+    robot = style_robot_description(robot, description)
     rviz_dir, rviz_path = make_rviz_config(share / "rviz/milly.rviz", product)
     def cleanup_rviz(context):
         rviz_dir.cleanup()

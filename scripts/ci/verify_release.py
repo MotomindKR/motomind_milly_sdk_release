@@ -12,13 +12,18 @@ from email.parser import BytesParser
 
 import yaml
 
-LOCAL_ONLY_NAMES = {'.milly-sdk-examples-generated', '.milly-sdk-ros-generated', 'RELEASE_REVIEW.md'}
-LOCAL_BUILD_DIRS = {'.git', '.venv', '.venv_ci', '.venv_ros', 'build', 'install',
+LOCAL_ONLY_NAMES = {'.DS_Store', '.milly-sdk-examples-generated', '.milly-sdk-ros-generated', 'RELEASE_REVIEW.md'}
+LOCAL_BUILD_DIRS = {'.git', '.venv', '.venv_ci', '.venv_ros', '.ci-results', 'build', 'install',
                     'log', 'logs', '__pycache__', '.pytest_cache'}
 WINDOWS_ABIS = tuple(f'cp3{minor}' for minor in range(10, 15))
 WINDOWS_WHEEL_TAG = f"{'.'.join(WINDOWS_ABIS)}-{'.'.join(WINDOWS_ABIS)}-win_amd64"
 WINDOWS_EXTENSIONS = tuple(f'.{abi}-win_amd64.pyd' for abi in WINDOWS_ABIS)
 WINDOWS_PYTHON = '>=3.10,<3.15'
+UNIX_ABIS = tuple(f'cp3{minor}' for minor in range(10, 15))
+LINUX_WHEEL_TAG = f"{'.'.join(UNIX_ABIS)}-{'.'.join(UNIX_ABIS)}-linux_x86_64"
+LINUX_EXTENSIONS = tuple(f'.cpython-{abi[2:]}-x86_64-linux-gnu.so' for abi in UNIX_ABIS)
+MACOS_WHEEL_TAG = f"{'.'.join(UNIX_ABIS)}-{'.'.join(UNIX_ABIS)}-macosx_14_0_arm64"
+MACOS_EXTENSIONS = tuple(f'.cpython-{abi[2:]}-darwin.so' for abi in UNIX_ABIS)
 TRACKING_NAME = re.compile(
     r'^(?:tracking_|test_tracking_|setup_tracking_dev(?:[._-]|$)|milly[-_]tracking(?:[._-]|$)'
     r'|(?:ik_preview|dev_gravity)(?:[._-]|$))',
@@ -70,7 +75,18 @@ def verify_windows_tags(archive, info):
     expected = {f'{interpreter}-{abi}-win_amd64'
                 for interpreter in WINDOWS_ABIS for abi in WINDOWS_ABIS}
     assert set(metadata.get_all('Tag', [])) == expected, 'Windows wheel tags differ from supported Python versions'
-    assert info['Requires-Python'] == WINDOWS_PYTHON, 'Windows wheel Python bounds differ from supported Python versions'
+    requires_python = {part.strip() for part in info.get('Requires-Python', '').split(',')}
+    assert requires_python == set(WINDOWS_PYTHON.split(',')), (
+        'Windows wheel Python bounds differ from supported Python versions')
+
+
+def verify_unix_tags(archive, platform, extensions, label):
+    header = next(name for name in archive.namelist() if name.endswith('.dist-info/WHEEL'))
+    metadata = BytesParser().parsebytes(archive.read(header))
+    expected = {f'{interpreter}-{abi}-{platform}' for interpreter in UNIX_ABIS for abi in UNIX_ABIS}
+    assert set(metadata.get_all('Tag', [])) == expected, f'{label} wheel tags differ from supported Python versions'
+    assert all(name.endswith(extensions) for name in archive.namelist() if name.endswith('.so')), (
+        f'{label} wheel contains an extension with an unexpected ABI suffix')
 
 
 def inspect_windows_requirements(root, artifacts):
@@ -130,13 +146,18 @@ def inspect(root, version):
         assert (root / 'milly_description' / uri.removeprefix('package://milly_description/')).is_file(), uri
     calibration_hashes = set()
     profiles = {'MILLY_DEFAULT.yaml', 'MILLY_SAMPLE.yaml', 'milly_canonical.yaml', 'milly_cal.yaml'}
-    targets = [
-        (root/'dist/linux_x86_64'/f'python{py}', f'{abi}-{abi}-linux_x86_64', ('.so',))
-        for py, abi in (('3.10', 'cp310'), ('3.11', 'cp311'), ('3.12', 'cp312'))
-    ]
+    linux = root/'dist/linux_x86_64'
+    if tuple(map(int, version.split('.'))) >= (1, 3, 0):
+        targets = [(linux, LINUX_WHEEL_TAG, LINUX_EXTENSIONS)]
+    else:
+        targets = [(linux/f'python3.{minor}', f'cp3{minor}-cp3{minor}-linux_x86_64', ('.so',))
+                   for minor in range(10, 13)]
     windows = root/'dist/windows_x86_64'
     if windows.exists():
         targets.append((windows, WINDOWS_WHEEL_TAG, WINDOWS_EXTENSIONS))
+    macos = root/'dist/macos_arm64'
+    if macos.exists():
+        targets.append((macos, MACOS_WHEEL_TAG, MACOS_EXTENSIONS))
     for folder, tag, extensions in targets:
         sdks = list(folder.glob(f'motomind_milly_sdk-{version}-*.whl'))
         rms = list(folder.glob(f'motomind_robot_model-*-{tag}.whl'))
@@ -150,6 +171,10 @@ def inspect(root, version):
                 assert wheel.name.endswith(f'-{tag}.whl'), wheel.name
                 if folder == windows:
                     verify_windows_tags(z, info)
+                if folder == linux:
+                    verify_unix_tags(z, 'linux_x86_64', LINUX_EXTENSIONS, 'Linux')
+                if folder == macos:
+                    verify_unix_tags(z, 'macosx_14_0_arm64', MACOS_EXTENSIONS, 'macOS')
                 if wheel == rms[0]:
                     assert info['Name'] == 'motomind-robot-model'
                     models.add(info['Version'])
@@ -161,6 +186,11 @@ def inspect(root, version):
                 names = set(z.namelist())
                 assert prefix + 'button.py' not in names, 'development button module leaked'
                 verify_compiled_wheel(names, prefix, extensions)
+                if folder == macos:
+                    assert all(prefix+'_verified_gsusb'+extension in names for extension in extensions), (
+                        'missing compiled macOS gs_usb verification module')
+                    assert any(n.startswith(prefix+'.dylibs/libusb-') and n.endswith('.dylib') for n in names), (
+                        'missing bundled macOS libusb library')
                 found = {Path(n).name for n in names if n.startswith(prefix+'profiles/') and n.endswith('.yaml')}
                 assert found == profiles, f'profile allowlist violation: {found}'
                 profile_hashes.add(tuple((n, sha(z.read(prefix+'profiles/'+n))) for n in sorted(profiles)))
@@ -237,13 +267,20 @@ def verify_manifest(root, saved):
     result = inspect(root, saved['sdk_version'])
     assert not any(Path(name).parts[0] == 'logs' for name in saved['files']), 'runtime logs in release inventory'
     assert not any(Path(name).name in LOCAL_ONLY_NAMES for name in saved['files']), 'local-only marker in release inventory'
+    extra_wheels = {name for name in saved['files'] if name.endswith('.whl')} - result['wheels'].keys()
+    assert not extra_wheels, f'unverified wheels in release inventory: {sorted(extra_wheels)}'
     verify_inventory(root, saved['files'])
-    linux_install = 'INSTALL_LINUX_AMD64.md' if (root/'INSTALL_LINUX_AMD64.md').is_file() else 'INSTALL.md'
+    guide_prefix = 'docs/' if tuple(map(int, saved['sdk_version'].split('.'))) >= (1, 3, 0) else ''
+    linux_install = guide_prefix + 'INSTALL_LINUX_AMD64.md'
+    if not guide_prefix and not (root/linux_install).is_file():
+        linux_install = 'INSTALL.md'
     required = {
         *result['wheels'], 'LICENSE', linux_install, 'README.md', 'RELEASE_NOTES.md', 'CHANGELOG.md',
+        'SUMMARY.md', '.gitbook.yaml',
+        *(f'docs/{name}.md' for name in ('examples', 'python_examples', 'profiles', 'milly_model')),
         'scripts/set_can_interface.sh', 'milly_description/model_manifest.json',
         'milly_description/urdf/MILLY.urdf',
-        'SDK_python_guide.md', 'SDK_ROS2_guide.md',
+        guide_prefix + 'SDK_python_guide.md', guide_prefix + 'SDK_ROS2_guide.md',
         *(f'ros/src/{name}/package.xml' for name in result['ros_packages']),
         'scripts/setup_ros_humble.sh', 'scripts/ros_env.sh', 'scripts/check_ros_install.py',
         'scripts/setup_teaching_usb.sh', 'scripts/clean_ros_metadata.py',
@@ -251,11 +288,22 @@ def verify_manifest(root, saved):
             'test_backend.py', 'test_ros_node.py', 'test_motor_gui.py',
             'test_position_monitor.py', 'test_rviz_config.py', 'test_launch_layout.py',
             'test_install_metadata.py', 'test_teaching_preview.py', 'test_ros_environment.py')),
-        *(f'scripts/ci/{name}.py' for name in ('verify_release', 'install_wheels', 'smoke_wheel', 'package_release')),
+        *(f'scripts/ci/{name}.py' for name in ('verify_release', 'install_wheels', 'smoke_wheel',
+                                             'package_release', 'test_readme_examples', 'test_mujoco_model',
+                                             'wheel_matrix')),
         '.github/workflows/release-ci.yml', '.github/workflows/release-publish.yml',
     }
     if (root/'dist/windows_x86_64').exists():
-        required.update({'INSTALL_WINDOWS.md', 'requirements-windows.txt'})
+        required.update({guide_prefix + 'INSTALL_WINDOWS.md', 'requirements-windows.txt'})
+    if (root/'dist/macos_arm64').exists():
+        required.add(guide_prefix + 'INSTALL_MACOS.md')
+    if guide_prefix:
+        required.update({
+            'scripts/setup_ros_jazzy.sh', 'scripts/setup_ros_linux.sh',
+            'scripts/ci/check_user_install.py', 'scripts/ci/test_python_guide.py',
+            'scripts/ci/documented_cli.py',
+            '.github/tests/ros/test_ros_guide_cli.py',
+        })
     # A hash list alone must not let omitted ROS/runtime/docs files pass packaging.
     for folder in ('ros/src', '.github/tests/ros', 'examples/python', 'milly_description'):
         required.update(p.relative_to(root).as_posix() for p in (root/folder).rglob('*')
@@ -283,6 +331,7 @@ def main():
         result['files'] = {p.relative_to(a.root).as_posix(): sha(p.read_bytes())
             for p in sorted(a.root.rglob('*')) if p.is_file() and p not in (manifest, legacy_manifest)
             and not (set(p.relative_to(a.root).parts) & excluded)
+            and (p.suffix != '.whl' or p.relative_to(a.root).as_posix() in result['wheels'])
             and p.suffix != '.pyc' and p.name not in LOCAL_ONLY_NAMES}
         verify_manifest(a.root, result)
         manifest.parent.mkdir(parents=True, exist_ok=True)

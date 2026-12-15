@@ -4,18 +4,23 @@ import argparse
 from importlib.metadata import PathDistribution
 from pathlib import Path
 import shutil
+from sys import version_info
 import xml.etree.ElementTree as ET
 
 ENTRY_POINTS = {'driver', 'discover', 'description_monitor', 'teaching_preview'}
 
 
-def clean(root):
+def clean(root, install_base='install'):
     root = Path(root).resolve()
+    install_base = Path(install_base)
+    if install_base.is_absolute() or '..' in install_base.parts:
+        raise ValueError('ROS install base must be relative to the release root.')
     package = ET.parse(root/'ros/src/milly_sdk_ros/package.xml')
     version = package.findtext('version')
     if package.findtext('name') != 'milly_sdk_ros' or not version:
         raise ValueError('Invalid milly_sdk_ros package metadata.')
-    site = root/'install/milly_sdk_ros/lib/python3.10/site-packages'
+    python = f'python{version_info[0]}.{version_info[1]}'
+    site = root/install_base/'milly_sdk_ros/lib'/python/'site-packages'
     for path in (site, *site.parents):
         if path == root:
             break
@@ -47,8 +52,9 @@ def clean(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument('--install-base', default='install', help='colcon install base relative to the release root')
     args = parser.parse_args()
-    for name in clean(args.root):
+    for name in clean(args.root, args.install_base):
         print(f'Removed obsolete ROS package metadata: {name}')
 
 

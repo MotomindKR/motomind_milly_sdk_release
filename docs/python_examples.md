@@ -1,22 +1,63 @@
 # Python 예제
 
-[Linux 설치 및 CAN 연결](../../INSTALL_LINUX_AMD64.md#can-연결) · [Windows 설치 및 CAN 연결](../../INSTALL_WINDOWS.md#can-연결)
+[Linux 설치 및 CAN 연결](INSTALL_LINUX_AMD64.md#can-연결) · [Windows 설치 및 CAN 연결](INSTALL_WINDOWS.md#can-연결) · [macOS 설치 및 CAN 연결](INSTALL_MACOS.md#usb-can-검색-및-예제)
 
-설치와 CAN 연결을 마친 뒤 release 루트에서 같은 Python 예제를 실행합니다.
+설치와 CAN 연결을 마친 뒤 release 루트에서 **사용 중인 OS의 명령만 한 줄씩** 실행하세요.
+Linux와 macOS는 `python3`, Windows는 `python`을 사용합니다. SDK를 설치한 Python과 같은지 확인하세요.
 `MILLY_ABCD`는 실제 제품 ID로 바꾸고, **예제 하나씩** 실행하세요.
 
 ## 검색·피드백
 
 ```bash
+# Linux / macOS
+python3 examples/python/discover_robots.py
+python3 examples/python/motor_state_check.py --product-id MILLY_ABCD --duration 5
+```
+
+```powershell
+# Windows
 python examples/python/discover_robots.py
 python examples/python/motor_state_check.py --product-id MILLY_ABCD --duration 5
 ```
 
-결과: 제품 ID 검색 / **모터 enable 후** 5초간 피드백 출력.
+첫 명령에서 로봇에 각인된 제품 ID와 `Communication check: PASS (10/10)`을 확인한 뒤 두 번째 명령을 실행하세요.
+두 번째 명령은 **모터를 활성화한 뒤** 5초간 피드백을 출력합니다.
+
+`discover_robots.py`는 채널마다 100ms 간격으로 10회 검사합니다. 한 회에 보드 상태와
+제품 ID 페이지 5·6을 각각 한 번씩 요청하며 세 응답을 모두 받는 제한 시간이 100ms입니다.
+처음부터 보드 상태 응답이 없으면 빈 채널 보호를 위해 한 번만 요청하고 중단합니다.
+응답 시간은 성공한 회차의 최솟값·평균·최댓값이며 Python 시작과 USB 초기화는 제외합니다.
+모든 지정 채널에서 각 채널의 ID가 10회 모두 동일하면 종료 코드 `0`, 그 외에는 `1`입니다.
+검사에 실패하면 연결 상태와 아래 원인을 확인하세요.
+
+| 검색 메시지 | 의미 |
+| --- | --- |
+| `Board feedback timeout` | 상태 응답을 제시간에 받지 못했습니다. CAN 연결과 보드 전원을 확인하세요. |
+| `Product ID page 5 timeout` 또는 `Product ID page 6 timeout` | 보드는 응답했지만 해당 ID 페이지를 회차 제한 시간 안에 받지 못했습니다. |
+| `Product ID mismatch` | 같은 채널에서 처음 확인한 ID와 다른 ID가 수신됐습니다. |
+| `no product ID programmed` | 두 페이지를 모두 받았고 16바이트가 전부 0입니다. |
+| `invalid product ID` | 응답 길이나 제품 ID 형식이 올바르지 않습니다. |
+
+10회 검사는 이 예제에만 적용됩니다. `mm.create_arm()`과 `mm.list_robots()`는 기존 검색 방식을 유지합니다.
+`mm.list_robots()`에서 보드가 응답했지만 제품 ID를 확인할 수 없으면
+`robot.name`은 `None`입니다. `robot.product_id_error`에서 원인을 확인할 수 있습니다.
 
 ## 이동 — 원하는 예제 하나 선택
 
 ```bash
+# Linux / macOS
+# 6축 zero 이동 + 그리퍼 닫기
+python3 examples/python/move_j_test.py --product-id MILLY_ABCD --gui=false
+
+# zero 자세의 flange pose로 관절 PTP 이동 + 그리퍼 닫기
+python3 examples/python/move_p_test.py --product-id MILLY_ABCD --gui=false
+
+# 7개 모터를 zero 목표로 3초 MIT ramp
+python3 examples/python/move_mit_test.py --product-id MILLY_ABCD --gui=false
+```
+
+```powershell
+# Windows
 # 6축 zero 이동 + 그리퍼 닫기
 python examples/python/move_j_test.py --product-id MILLY_ABCD --gui=false
 
@@ -34,6 +75,12 @@ python examples/python/move_mit_test.py --product-id MILLY_ABCD --gui=false
 ## 중력보상
 
 ```bash
+# Linux / macOS
+python3 examples/python/gravity_float.py --product-id MILLY_ABCD --gui=false
+```
+
+```powershell
+# Windows
 python examples/python/gravity_float.py --product-id MILLY_ABCD --gui=false
 ```
 
@@ -43,6 +90,12 @@ python examples/python/gravity_float.py --product-id MILLY_ABCD --gui=false
 ## 그리퍼
 
 ```bash
+# Linux / macOS
+python3 examples/python/gripper_test.py --product-id MILLY_ABCD
+```
+
+```powershell
+# Windows
 python examples/python/gripper_test.py --product-id MILLY_ABCD
 ```
 
@@ -54,14 +107,14 @@ Enter 입력 전에도 Ctrl+C로 종료할 수 있습니다. `[stop] SDK shutdow
 1.0.6부터 shutdown은 Fault 후에도 약 10초 동안 `kd`를 0으로 낮춘 뒤 CAN을 정리합니다. 완료될 때까지 팔을 지지하거나 거치하세요. Fault/전자식 정지 자체는 shutdown 전까지 damping latch를 유지합니다.
 `--help`: 추가 옵션.
 검색 외 예제는 실제 모터를 enable합니다. 충돌 검사는 없으며 종료 damping은 자세 고정이 아닙니다.
-무구동 표시는 [ROS description](../../SDK_ROS2_guide.md)을 사용하세요.
+무구동 표시는 [ROS description](SDK_ROS2_guide.md)을 사용하세요.
 
 ## 교시장치 — 두 예제
 
 교시장치만 사용할 때는 Teaching SDK만 설치합니다.
 Milly teleop은 Milly SDK와 Teaching SDK가 모두 필요합니다.
 
-[Linux 교시장치 설치 및 포트 확인](../../INSTALL_LINUX_AMD64.md#교시장치) · [Windows 교시장치 설치 및 포트 확인](../../INSTALL_WINDOWS.md#교시장치)
+[Linux 교시장치 설치 및 포트 확인](INSTALL_LINUX_AMD64.md#교시장치) · [Windows 교시장치 설치 및 포트 확인](INSTALL_WINDOWS.md#교시장치) · [macOS 교시장치 포트 확인](INSTALL_MACOS.md#교시장치)
 
 포트가 여러 개면 USB 연결 전후의 목록을 비교하세요.
 
@@ -79,18 +132,37 @@ Milly teleop은 Milly SDK와 Teaching SDK가 모두 필요합니다.
 팔 축의 출력 범위 초과 시 기존 5배 복원 게인을 적용하므로, 설정값 150에서는 750이 전송됩니다.
 `--profile my_teaching.json`으로 수정한 JSON을 지정할 수 있습니다.
 
-**`PORT` 예시** · Windows `COM4` · Linux `/dev/ttyACM0`
+**`PORT` 예시** · Windows `COM4` · Linux `/dev/ttyACM0` · macOS `/dev/cu.wchusbserialXXXXXXXXXXX`
 
-아래 세 명령의 `PORT`를 실제 교시장치 포트로 바꿔 실행하세요.
+1번에서 확인한 교시장치 포트를 2~4번의 `PORT` 자리에 넣으세요.
 
 ```bash
-# 1. DXL만: Enter → 선택 축 토크 ON 및 3초 ramp → 위치 출력 → Ctrl+C로 OFF
+# Linux / macOS
+# 1. 교시장치 포트 확인
+python3 -m serial.tools.list_ports -v
+
+# 2. DXL만: Enter → 선택 축 토크 ON 및 3초 ramp → 위치 출력 → Ctrl+C로 OFF
+python3 examples/python/dxl_only.py --port PORT
+
+# 3. DXL 토크 ON → Enter → Milly HOLD → 3초 보간 → teleop → Ctrl+C shutdown
+python3 examples/python/milly_teleop.py --product-id MILLY_ABCD --port PORT
+
+# 4. 중력보상 ON: 팔 1~6축만 적용, 그리퍼 OFF
+python3 examples/python/milly_teleop.py --product-id MILLY_ABCD --port PORT --gravity-compensation
+```
+
+```powershell
+# Windows
+# 1. 교시장치 포트 확인
+python -m serial.tools.list_ports -v
+
+# 2. DXL만: Enter → 선택 축 토크 ON 및 3초 ramp → 위치 출력 → Ctrl+C로 OFF
 python examples/python/dxl_only.py --port PORT
 
-# 2. DXL 토크 ON → Enter → Milly HOLD → 3초 보간 → teleop → Ctrl+C shutdown
+# 3. DXL 토크 ON → Enter → Milly HOLD → 3초 보간 → teleop → Ctrl+C shutdown
 python examples/python/milly_teleop.py --product-id MILLY_ABCD --port PORT
 
-# 중력보상 ON: 팔 1~6축만 적용, 그리퍼 OFF
+# 4. 중력보상 ON: 팔 1~6축만 적용, 그리퍼 OFF
 python examples/python/milly_teleop.py --product-id MILLY_ABCD --port PORT --gravity-compensation
 ```
 
@@ -122,16 +194,22 @@ Enter 대기 중에도 DXL을 계속 읽으며, 통신 실패는 시작 취소 �
 ## 그리퍼 USB 카메라 — 실시간 영상
 
 카메라 USB를 연결하고 데스크톱에서 실행합니다. 로봇·CAN·ROS 연결 없이 카메라만 확인할 수 있습니다.
-최초 실행 전에 [Linux 설치 안내](../../INSTALL_LINUX_AMD64.md) 또는 [Windows 카메라 설치 안내](../../INSTALL_WINDOWS.md#usb-카메라)를 따르세요.
+최초 실행 전에 해당 운영체제 안내를 따르세요. [Linux](INSTALL_LINUX_AMD64.md#usb-카메라) · [Windows](INSTALL_WINDOWS.md#usb-카메라) · [macOS](INSTALL_MACOS.md#usb-카메라)
 
-```text
+```bash
+# Linux / macOS
+python3 examples/python/camera_preview.py
+```
+
+```powershell
+# Windows
 python examples/python/camera_preview.py
 ```
 
-Linux와 Windows 모두 목록에서 `1`, `2`, `3` 중 표시된 번호를 입력합니다. 베이스와 그리퍼 카메라의 이름이 같으면 번호를 하나씩 골라 영상으로 확인하세요. USB 연결을 바꾸면 번호가 달라질 수 있습니다.
+Linux, Windows, macOS에서 목록에 표시된 번호를 입력합니다. 베이스와 그리퍼 카메라의 이름이 같으면 번호를 하나씩 골라 영상으로 확인하세요. USB 연결을 바꾸면 번호가 달라질 수 있습니다.
 
 - 목록만 보려면 `--list`를 붙입니다. Linux는 OpenCV 설치 전에도 목록을 조회할 수 있습니다.
-- Windows에서 현재 목록의 2번 카메라를 바로 열려면 `--device 2`를 붙입니다.
+- Windows와 macOS에서 현재 목록의 2번 카메라를 바로 열려면 `--device 2`를 붙입니다.
 - 영상 창은 `q` 또는 `Esc`, 창 닫기, 터미널 `Ctrl+C`로 종료합니다. 선택 단계에서는 `q`를 누릅니다.
 - 기본 요청은 MJPG 1280×720 / 30 FPS입니다. `--width 640 --height 480 --fps 30`으로 바꾸거나 `--duration 10`으로 자동 종료할 수 있습니다.
 
@@ -140,8 +218,9 @@ Linux와 Windows 모두 목록에서 `1`, `2`, `3` 중 표시된 번호를 입�
 `--list`에서 확인한 `by-path` 경로를 `--device`로 지정하면 같은 USB 포트에 연결된 카메라를 열 수 있습니다. 예제가 출력하는 `다음 실행` 명령도 사용할 수 있습니다.
 
 ```bash
+# Linux
 # 아래 전체 경로를 자신의 --list 출력으로 바꾸세요.
-python examples/python/camera_preview.py \
+python3 examples/python/camera_preview.py \
   --device /dev/v4l/by-path/pci-0000:80:14.0-usb-0:9:1.0-video-index0
 ```
 
@@ -149,6 +228,7 @@ python examples/python/camera_preview.py \
 
 ### 문제 해결
 
-- USB 연결과 장치 접근 권한을 확인하세요.
+- Linux에서 `/dev/video*`에 `Permission denied`가 표시되면 [카메라 권한 설정](INSTALL_LINUX_AMD64.md#usb-카메라)을 확인하세요. 교시장치에는 `dialout`, 카메라에는 `video` 그룹을 사용합니다.
+- 영상 입력 장치가 없으면 USB 연결을 확인하고 `--list`로 다시 조회하세요.
 - 카메라를 사용 중인 브라우저나 영상회의 앱을 닫으세요.
 - 영상 창을 열려면 데스크톱 터미널에서 GUI 지원 `opencv-python`을 사용하세요.

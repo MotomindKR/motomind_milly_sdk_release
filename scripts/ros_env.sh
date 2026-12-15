@@ -9,25 +9,35 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   exit 2
 fi
 _milly_ros_environment() {
-  local root status=0 restore_nounset=false
+  local root distro python_minor underlay overlay status=0 restore_nounset=false
+  if [[ "${1:-}" == --* ]]; then
+    echo 'Use: source scripts/ros_env.sh' >&2
+    return 2
+  fi
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || return
-  [[ -f /opt/ros/humble/setup.bash ]] || { echo 'ROS2 Humble is missing.' >&2; return 1; }
-  [[ -f "$root/.venv_ros/bin/activate" ]] || { echo 'Run bash scripts/setup_ros_humble.sh first.' >&2; return 1; }
-  [[ -f "$root/install/local_setup.bash" ]] || { echo 'Milly ROS build is missing. Run bash scripts/setup_ros_humble.sh.' >&2; return 1; }
-  "$root/.venv_ros/bin/python" -s -c 'import sys; assert sys.version_info[:2] == (3, 10)' || return
-  [[ -z "${ROS_DISTRO:-}" || "$ROS_DISTRO" == humble ]] || { echo 'Open a fresh terminal without another ROS distribution loaded.' >&2; return 1; }
+  case "$(if [[ -f /etc/os-release ]]; then . /etc/os-release; echo "${ID:-}:${VERSION_ID:-}"; fi)" in
+    ubuntu:22.04) distro=humble; python_minor=10 ;;
+    ubuntu:24.04) distro=jazzy; python_minor=12 ;;
+    *) echo 'Requires Ubuntu 22.04 (Humble) or Ubuntu 24.04 (Jazzy).' >&2; return 1 ;;
+  esac
+  underlay="/opt/ros/$distro/setup.bash"
+  [[ -z "${ROS_DISTRO:-}" || "$ROS_DISTRO" == "$distro" ]] || { echo 'Open a fresh terminal without another ROS distribution loaded.' >&2; return 1; }
+  [[ -f "$underlay" ]] || { echo "ROS 2 $distro is missing." >&2; return 1; }
+  overlay="$root/install/ros-native/local_setup.bash"
+  [[ -z "${CONDA_PREFIX:-}${VIRTUAL_ENV:-}" ]] || {
+    echo 'Open a fresh Bash terminal without an active virtual environment or Conda.' >&2; return 1;
+  }
+  [[ -f "$overlay" ]] || { echo "Milly ROS build is missing. Run bash scripts/setup_ros_$distro.sh." >&2; return 1; }
+  python3 -c 'import sys; assert sys.version_info[:2] == (3, int(sys.argv[1])) and sys.base_prefix == sys.prefix == "/usr", f"Use /usr/bin/python3 (Python 3.{sys.argv[1]}) in a fresh Bash terminal."' "$python_minor" || return
+  unset PYTHONNOUSERSITE
   export MOTOMIND_CONFIG_DIR="$root/profiles"
-  export PYTHONNOUSERSITE=1
-  # Activation restores the pre-venv PATH; source ROS afterwards, also on repeat calls.
-  # Humble/colcon setup files read optional unset variables. Preserve the caller's
+  # ROS/colcon setup files read optional unset variables. Preserve the caller's
   # nounset option even when activation or either setup file fails.
   [[ $- == *u* ]] && restore_nounset=true
   set +u
-  source "$root/.venv_ros/bin/activate" &&
-    source /opt/ros/humble/setup.bash &&
-    source "$root/install/local_setup.bash" || status=$?
+  source "$underlay" && source "$overlay" || status=$?
   if "$restore_nounset"; then set -u; fi
   [[ $status -eq 0 ]] || return "$status"
-  echo 'Milly ROS2 Humble environment ready (no node started).'
+  echo "Milly ROS 2 $distro environment ready (no node started)."
 }
-_milly_ros_environment
+_milly_ros_environment "${1:-}"

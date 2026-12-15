@@ -1,6 +1,6 @@
 # Python SDK — 함수별 사용법
 
-[Linux 설치](INSTALL_LINUX_AMD64.md) · [Windows 설치](INSTALL_WINDOWS.md) · [전체 예제 명령](examples/python/README.md) · [제품별 설정](profiles/README.md) · [관절·게인·명령 범위](milly_description/README.md)
+[Linux 설치](INSTALL_LINUX_AMD64.md) · [Windows 설치](INSTALL_WINDOWS.md) · [macOS 설치](INSTALL_MACOS.md) · [전체 예제 명령](python_examples.md) · [제품별 설정](profiles.md) · [관절·게인·명령 범위](milly_model.md)
 각도 rad, 속도 rad/s, 토크 N·m. pose는 base 기준 flange `[x,y,z,roll,pitch,yaw]` (m/rad)입니다.
 같은 로봇에는 제어 프로그램 하나만 실행하세요. 이동 API에는 충돌 검사가 없습니다.
 
@@ -35,9 +35,15 @@ finally:
         arm.disconnect()
 ```
 
-Linux에서는 먼저 `source .venv/bin/activate`를 실행하세요. 아래 명령은 Linux와 Windows에서 공통입니다.
+SDK를 설치한 Python으로 실행하세요. 가상환경에 설치했다면 먼저 활성화하세요.
 
-```text
+```bash
+# Linux / macOS
+python3 move_zero.py
+```
+
+```powershell
+# Windows
 python move_zero.py
 ```
 
@@ -70,7 +76,7 @@ pose = arm.fk([0.0] * 6)          # zero 자세의 flange pose, 이동 없음
 arm.move_p(pose, max_vel=0.2, gravity_compensation=False)  # IK 후 관절 PTP, 직선 이동 아님
 ```
 
-[관절·속도 범위와 게인 적용 조건](milly_description/README.md)을 확인하세요. 목표 범위 이탈·IK 실패는 예외로 거부합니다.
+[관절·속도 범위와 게인 적용 조건](milly_model.md)을 확인하세요. 목표 범위 이탈·IK 실패는 예외로 거부합니다.
 `move_j`·`move_p`는 완료까지 대기하고 소요시간(s)을 반환합니다.
 
 ## 4. 중력보상 ON / OFF
@@ -112,7 +118,7 @@ arm.shutdown()                    # OFF: damping 및 연결 종료
 ```
 
 FLOAT 세기·게인은 사용자 인자로 제공하지 않습니다.
-1축·그리퍼는 `kp=0, kd=0, t_ff=0`. [나머지 축 기본값](milly_description/README.md)
+1축·그리퍼는 `kp=0, kd=0, t_ff=0`. [나머지 축 기본값](milly_model.md)
 `shutdown()` 후 다시 FLOAT를 사용하려면 Arm 생성 → 모델 설정 → enable을 반복합니다.
 `arm.hold_mode()`는 현재 자세 HOLD이며 OFF/shutdown과 다릅니다.
 
@@ -130,6 +136,14 @@ print(grip.range)                 # (0.0, 2.11)
 필요한 명령 하나씩 실행합니다. `grip.move(1.0, kp=8.0, kd=0.3)`으로 게인을 지정할 수 있습니다.
 
 ## 6. MIT 명령
+
+모터는 위치 오차, 속도 오차, 피드포워드 토크를 합산해 MIT 토크 명령을 계산합니다.
+
+```text
+torque = kp * (p_des - p) + kd * (v_des - v) + t_ff
+```
+
+`p_des`와 `v_des`는 목표 위치와 속도(`position`, `velocity`), `p`와 `v`는 실측 위치와 속도입니다. `t_ff`는 모터에 전달되는 최종 피드포워드 토크입니다.
 
 ```python
 arm.move_mit(1, position=0.0, velocity=0.0,
@@ -169,7 +183,7 @@ Fault/전자식 정지 자체는 damping latch를 유지하며, 이후 `shutdown
 | 온도 warning / fault | 70 / 90 °C |
 
 `create_arm()` → `enable()`이 제어루프를 시작합니다. 루프를 직접 시작할 필요는 없습니다.
-게인·속도 설정은 [프로파일](profiles/README.md)을 사용하세요.
+게인·속도 설정은 [프로파일](profiles.md)을 사용하세요.
 
 ### 자동 로그 저장 — 1.1.0부터
 
@@ -229,7 +243,7 @@ JSON에서 수정할 수 있는 설정은 다음 세 가지뿐이며 각 배열�
 
 장치 ID·모델·좌표 변환·위치 범위·힘 피드백 규칙은 SDK 내부에서 관리합니다.
 출력값 제한은 DXL 자체의 물리적 이동을 막는 기능은 아닙니다.
-토크·시작 보간·종료 처리는 [DXL-only / Milly teleop 예제](examples/python/README.md)를 사용하세요.
+토크·시작 보간·종료 처리는 [DXL-only / Milly teleop 예제](python_examples.md)를 사용하세요.
 teleop 시작 보간은 실제 경과시간 3초를 기준으로 끝내고 이후 새 위치를 직접 추종합니다.
 기본 목표 주기는 30 Hz이며 실행 로그에 실제 Hz와 DXL 처리 시간을 표시합니다.
 직접 제어 코드를 작성할 때도 교시장치 읽기 예외를 받아 추종 로봇의 정지 함수를 호출해야 합니다.
@@ -237,12 +251,18 @@ teleop 시작 보간은 실제 경과시간 3초를 기준으로 끝내고 이�
 ## 10. 그리퍼 USB 카메라 영상
 
 운영체제별 설치 가이드에서 카메라 패키지를 설치하고 release 루트에서 실행하세요.
-[Linux 설치](INSTALL_LINUX_AMD64.md#python-sdk) · [Windows 카메라 설치](INSTALL_WINDOWS.md#usb-카메라)
+[Linux 카메라 설치](INSTALL_LINUX_AMD64.md#python-sdk) · [Windows 카메라 설치](INSTALL_WINDOWS.md#usb-카메라) · [macOS 카메라 설치](INSTALL_MACOS.md#usb-카메라)
 
-```text
+```bash
+# Linux / macOS
+python3 examples/python/camera_preview.py
+```
+
+```powershell
+# Windows
 python examples/python/camera_preview.py
 ```
 
 목록 번호를 입력해 영상을 확인하세요. `--list`는 목록만 출력합니다. Windows는 `--device 2`처럼
 현재 목록 번호를, Linux는 `--device`에 `by-path` 경로를 지정할 수 있습니다.
-[카메라 선택 기준·동일 모델 여러 대·창 종료·문제 해결](examples/python/README.md#그리퍼-usb-카메라--실시간-영상)을 확인하세요.
+[카메라 선택 기준·동일 모델 여러 대·창 종료·문제 해결](python_examples.md#그리퍼-usb-카메라--실시간-영상)을 확인하세요.

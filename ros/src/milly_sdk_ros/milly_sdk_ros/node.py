@@ -1,4 +1,4 @@
-"""Humble service/topic facade. No automatic enable, reconnect, or command replay."""
+"""ROS service/topic facade. No automatic enable, reconnect, or command replay."""
 import math
 import signal
 import threading

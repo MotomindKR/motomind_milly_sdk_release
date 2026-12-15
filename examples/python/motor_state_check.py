@@ -9,9 +9,12 @@ Support or park the arm throughout shutdown.
 Follow the CAN setup instructions in the installation guide for your OS first.
 
 Usage:
-  python examples/python/motor_state_check.py --product-id MILLY_ABCD             # enables motors; feedback display
-  python examples/python/motor_state_check.py --product-id MILLY_ABCD --duration 10
-  python examples/python/motor_state_check.py --product-id MILLY_ABCD --motor-ids 1 3
+  python3 examples/python/motor_state_check.py --product-id MILLY_ABCD  # Linux / macOS
+  python examples/python/motor_state_check.py --product-id MILLY_ABCD  # Windows
+  python3 examples/python/motor_state_check.py --product-id MILLY_ABCD --duration 10  # Linux / macOS
+  python examples/python/motor_state_check.py --product-id MILLY_ABCD --duration 10  # Windows
+  python3 examples/python/motor_state_check.py --product-id MILLY_ABCD --motor-ids 1 3  # Linux / macOS
+  python examples/python/motor_state_check.py --product-id MILLY_ABCD --motor-ids 1 3  # Windows
 """
 
 from __future__ import annotations
@@ -45,7 +48,7 @@ def feedback_map(arm: mm.Arm, ids: List[int]) -> Dict[int, object]:
 
 def run_read_only(arm: mm.Arm, ids: List[int], duration: float) -> None:
     print(f"\n[read] streaming feedback for {duration:.0f}s "
-          f"(motors {ids}) — Ctrl-C to stop early")
+          f"(motors {ids}) - Ctrl-C to stop early")
     end = time.monotonic() + duration
     while time.monotonic() < end:
         fb = feedback_map(arm, ids)

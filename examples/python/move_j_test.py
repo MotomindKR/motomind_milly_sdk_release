@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Planned joint-space move to Milly's zero posture.
 
-  .venv/bin/python examples/python/move_j_test.py --product-id MILLY_ABCD
-  .venv/bin/python examples/python/move_j_test.py --product-id MILLY_ABCD --gui=false
+  python3 examples/python/move_j_test.py --product-id MILLY_ABCD  # Linux / macOS
+  python examples/python/move_j_test.py --product-id MILLY_ABCD  # Windows
+  python3 examples/python/move_j_test.py --product-id MILLY_ABCD --gui=false  # Linux / macOS
+  python examples/python/move_j_test.py --product-id MILLY_ABCD --gui=false  # Windows
 """
 
 from __future__ import annotations

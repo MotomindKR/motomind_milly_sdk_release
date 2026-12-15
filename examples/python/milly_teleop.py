@@ -7,6 +7,7 @@ Start with similar poses; interpolation does not provide collision checking.
 import math
 import time
 
+from _motion_warmup import prepare_motion_gravity
 from _teaching import ignore_signals, parser, session, setup, wait_for_enter
 
 # User-selected MIT follower gains: motion joint_1..6, then gripper.
@@ -63,8 +64,9 @@ def run_teleop(dev, controller, profile, arm_factory, *, rate_hz=30., duration=N
         try:
             arm = arm_factory()
             motors = validate_follower(arm, profile)
+            gravity = prepare_motion_gravity(arm) if gravity_compensation else None
             print('Torque axes:', controller.ids)
-            print(f'Milly gravity compensation: {"ON (arm 1–6 only)" if gravity_compensation else "OFF"}; gripper OFF', flush=True)
+            print(f'Milly gravity compensation: {"ON (arm 1-6 only)" if gravity_compensation else "OFF"}; gripper OFF', flush=True)
             print('Support the teaching device: enabling DXL torque with a 3 s ramp.', flush=True)
             controller.enable()
             print('Milly positions before enable (rad):', arm.get_joint_angles(), flush=True)
@@ -75,6 +77,8 @@ def run_teleop(dev, controller, profile, arm_factory, *, rate_hz=30., duration=N
             result = arm.enable()
             if not result.ok:
                 raise RuntimeError(f'Milly enable failed: {result.message}')
+            if gravity is not None:
+                arm._supervisor.install_motion_gravity(gravity)
             settled = clock()
             while clock() - settled < HOLD_SECONDS:
                 controller.step()
@@ -137,7 +141,7 @@ def main():
     p = parser(__doc__)
     p.add_argument('--product-id', required=True, help='robot ID engraved on the Milly arm')
     p.add_argument('--gravity-compensation', action='store_true', default=False,
-                   help='enable gravity compensation for arm joints 1–6 only; gripper stays OFF (default: OFF)')
+                   help='enable gravity compensation for arm joints 1-6 only; gripper stays OFF (default: OFF)')
     args = p.parse_args()
     try:
         dev, controller, profile = setup(args)

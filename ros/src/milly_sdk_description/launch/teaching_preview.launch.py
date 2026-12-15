@@ -40,7 +40,7 @@ def setup(context):
                  for name, kind in (("profile", str), ("port", str), ("fake", bool),
                                     ("rate_hz", float), ("read_timeout_s", float))}]),
         Node(package="robot_state_publisher", executable="robot_state_publisher", namespace=namespace,
-             parameters=[{"robot_description": style_robot_description(robot), "frame_prefix": PREFIX + "/"}],
+             parameters=[{"robot_description": style_robot_description(robot, description), "frame_prefix": PREFIX + "/"}],
              remappings=[("/tf", "tf"), ("/tf_static", "tf_static")]),
         Node(package="rviz2", executable="rviz2", namespace=namespace,
              arguments=["-d", rviz_path], condition=IfCondition(LaunchConfiguration("gui")),

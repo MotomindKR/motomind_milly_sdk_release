@@ -1,7 +1,8 @@
-# Milly SDK 1.2.0
+# Milly SDK 1.3.0
 
-이 배포에는 Linux SDK와 **Windows SDK 1.2.0-beta1**이 포함됩니다. Windows 11에서는 CPython 3.10~3.14 x64를 지원하며, 모든 지원 버전에서 같은 wheel을 사용합니다.
+Apple Silicon용 Python SDK 베타를 추가합니다. CPython 3.10~3.14를 지원합니다. [macOS 설치 안내](docs/INSTALL_MACOS.md)
 
-- Windows에서 Python SDK와 USB-CAN 연결을 지원합니다. 설치와 장치 연결은 [Windows 설치 안내](INSTALL_WINDOWS.md)를 확인하세요.
-- Windows와 Linux에서 같은 Python 예제를 사용합니다. 교시장치 단독 예제는 시작할 때 DXL ID를 표시합니다.
-- `camera_preview.py`에서 베이스와 그리퍼 카메라를 목록 번호로 선택해 영상을 확인할 수 있습니다.
+- Linux x86_64에서는 SDK와 로봇 모델의 통합 wheel이 각각 CPython 3.10~3.14를 지원합니다.
+- Ubuntu 24.04 x86_64에서 ROS2 Jazzy를 지원합니다. [ROS2 설치 안내](docs/INSTALL_LINUX_AMD64.md#ros2-humble--jazzy)
+- RViz에 다중 재질 DAE를 추가했습니다. 표시 모델은 SDK STL과 같은 삼각형 좌표를 사용합니다.
+- Linux, Windows, macOS에서 같은 Python 예제를 사용합니다.

@@ -1,6 +1,8 @@
 # Milly 모델 및 제어 범위
 
-Python SDK와 ROS2의 공통 기준입니다. [Python 사용법](../SDK_python_guide.md) · [ROS2 명령어](../SDK_ROS2_guide.md)
+Python SDK와 ROS2의 공통 기준입니다. [Python 사용법](SDK_python_guide.md) · [ROS2 명령어](SDK_ROS2_guide.md)
+
+RViz는 `meshes/visual/`의 색상 DAE를 표시합니다. DAE는 SDK STL의 삼각형 좌표에 새 색상 재질을 매핑해 생성했습니다. 제어용 URDF와 충돌 검사에는 SDK가 제공하던 STL을 사용합니다.
 
 ## 좌표·단위
 
@@ -24,7 +26,7 @@ Python SDK와 ROS2의 공통 기준입니다. [Python 사용법](../SDK_python_g
 | 6 | -1.55 ~ 1.55 | 0 ~ 100 | 0 ~ 10 | 5 / 0.5 |
 | 7 (gripper) | 0.00 ~ 2.11 | 0 ~ 50 | 0 ~ 5 | 5 / 0.5 |
 
-기본 kp/kd는 HOLD·이동용이며 [제품 프로파일](../profiles/README.md)에 따라 달라질 수 있습니다.
+기본 kp/kd는 HOLD·이동용이며 [제품 프로파일](profiles.md)에 따라 달라질 수 있습니다.
 ROS에서는 `get_robot_info`로 현재 설정을 확인합니다. FLOAT 값은 아래 별도 표를 따릅니다.
 
 팔 URDF 범위는 위 position 범위와 같습니다. 실측 안전 범위(`safe_position`)는 모든 모터에서
@@ -53,15 +55,15 @@ MIT 위치·속도·토크·게인은 SDK 한계로 제한됩니다. 다른 안�
 
 `t_ff`는 API 인자 `torque_feedforward`를 뜻합니다.
 
-| 축 | 모터 | `t_ff` 전송 범위 |
-| --- | --- | ---: |
-| 1축 | RS06 | ±30 N·m |
-| 2축 | RS03 | ±30 N·m |
-| 3축 | RS06 | ±30 N·m |
-| 4축 | RS00 | ±14 N·m |
-| 5축 | RS00 | ±14 N·m |
-| 6축 | RS05 | ±5.5 N·m |
-| 그리퍼 (7번) | RS05 | ±5.5 N·m |
+| 축 | `t_ff` 전송 범위 |
+| --- | ---: |
+| 1축 | ±30 N·m |
+| 2축 | ±30 N·m |
+| 3축 | ±30 N·m |
+| 4축 | ±14 N·m |
+| 5축 | ±14 N·m |
+| 6축 | ±5.5 N·m |
+| 그리퍼 (7번) | ±5.5 N·m |
 
 내장 safety의 FF 한계는 전 축 `±30 N·m`이며, 초과하면 경고와 함께 제한합니다.
 CAN 인코딩에서 모터별 프로토콜 범위로 추가 제한하므로 최종 전송 범위는 위 표와 같습니다.

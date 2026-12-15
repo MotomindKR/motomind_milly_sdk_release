@@ -7,12 +7,8 @@ import xml.etree.ElementTree as ET
 import yaml
 
 
-def style_robot_description(description):
-    """RViz-only material overlay; keep the calibrated/model URDF unchanged.
-
-    Each CAD link is one mesh, so this is a link palette, not a segmentation
-    of real motor housings and covers. Geometry/dynamics are never modified.
-    """
+def style_robot_description(description, assets=None):
+    """Select colored visual meshes in RViz and keep STL fallback materials."""
     root = ET.fromstring(description)
     for link in root.findall("link"):
         silver = link.get("name") in {"base_link", "finger_1", "finger_2"}
@@ -21,6 +17,15 @@ def style_robot_description(description):
         for visual in link.findall("visual"):
             for material in visual.findall("material"):
                 visual.remove(material)
+            mesh = visual.find("geometry/mesh")
+            if mesh is not None:
+                basename = mesh.get("filename", "").rsplit("/", 1)[-1]
+                if assets is not None and basename.endswith(".stl"):
+                    colored = assets / "meshes" / "visual" / (basename[:-4] + ".dae")
+                    if colored.is_file():
+                        mesh.set("filename", colored.as_uri())
+                if mesh.get("filename", "").endswith(".dae"):
+                    continue  # RViz should use the material embedded in the mesh.
             material = ET.SubElement(visual, "material", name=material_name)
             ET.SubElement(material, "color", rgba=rgba)
     return ET.tostring(root, encoding="unicode")

@@ -4,8 +4,10 @@
 The target below is the calibrated URDF flange pose for joint angles
 ``[0, 0, 0, 0, 0, 0]``. It is passed directly to ``move_p``.
 
-  .venv/bin/python examples/python/move_p_test.py --product-id MILLY_ABCD
-  .venv/bin/python examples/python/move_p_test.py --product-id MILLY_ABCD --gui=false
+  python3 examples/python/move_p_test.py --product-id MILLY_ABCD  # Linux / macOS
+  python examples/python/move_p_test.py --product-id MILLY_ABCD  # Windows
+  python3 examples/python/move_p_test.py --product-id MILLY_ABCD --gui=false  # Linux / macOS
+  python examples/python/move_p_test.py --product-id MILLY_ABCD --gui=false  # Windows
 """
 
 from __future__ import annotations

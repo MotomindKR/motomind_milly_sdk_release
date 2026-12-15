@@ -1,4 +1,4 @@
-"""Humble middleware tests with a fake SDK facade: NEVER opens CAN."""
+"""ROS middleware tests with a fake SDK facade. Never opens CAN."""
 import threading
 import time
 
@@ -232,6 +232,7 @@ def test_optional_scalar_error_is_service_failure(runtime):
 
 def test_passive_description_queries_only(monkeypatch):
     import json
+    import subprocess
     from types import SimpleNamespace as NS
     import motomind_milly as mm
     from std_msgs.msg import String
@@ -276,6 +277,12 @@ def test_passive_description_queries_only(monkeypatch):
         assert status[-1]["finger_feedback_valid"]
         assert status[-1]["finger_position_m"] == pytest.approx(expected_finger)
         assert not status[-1]["feedback_valid"]
+        echo = subprocess.run(
+            ["ros2", "topic", "echo", node.get_namespace() + "/description_status", "std_msgs/msg/String",
+             "--full-length", "--once"],
+            capture_output=True, text=True, timeout=20)
+        assert echo.returncode == 0, echo.stderr
+        assert 'linear_estimate_from_motor_7' in echo.stdout
         services = [name.rsplit("/", 1)[-1] for name, _ in node.get_service_names_and_types()]
         assert not {"enable", "disable", "move_j", "move_p", "shutdown", "emergency_stop"} & set(services)
         feedback.clear()
@@ -426,16 +433,3 @@ def test_parameter_services_survive_driver_setup(runtime):
     names = [service.srv_name for service in node.services]
     assert len(names) == len(set(names))  # create_service already registers each service
     assert not arm.calls  # parameter queries must not enable or command the robot
-
-
-def test_ros_param_cli_reads_driver_parameter(runtime):
-    import subprocess
-    import sys
-    node, client, b, arm, call = runtime
-    result = subprocess.run(
-        [sys.executable, '/opt/ros/humble/bin/ros2', 'param', 'get',
-         '/milly/MILLY_TEST/milly_driver', 'publish_rate_hz'],
-        capture_output=True, text=True, timeout=15.)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert '30.0' in result.stdout
-    assert not arm.calls
