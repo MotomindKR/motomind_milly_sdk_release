@@ -60,14 +60,15 @@ def check_can_setup(root, env, commands):
 
 
 def check_install(root, env, commands, args):
-    python = launcher(sys.platform)
-    check_launcher(env)
+    python = check_launcher(env)
 
     def documented(key, *, target=env):
         argv = commands[key]
         if argv[0] == BREAK:
             target = {**target, 'PIP_BREAK_SYSTEM_PACKAGES': '1'}
             argv = argv[1:]
+        if argv[0] == launcher(sys.platform):
+            argv = (python, *argv[1:])
         if argv[-1] == 'dist/teaching/*.whl':
             wheel, = (root / 'dist/teaching').glob('*.whl')
             argv = (*argv[:-1], str(wheel))

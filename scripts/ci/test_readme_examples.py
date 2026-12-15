@@ -13,7 +13,7 @@ import pytest
 
 import motomind_milly as mm
 from motomind_milly import _core, _sdk, identity
-from documented_cli import ROOT, example_commands, utf8_env
+from documented_cli import ROOT, check_launcher, example_commands, utf8_env
 
 
 EXAMPLES = ROOT / 'examples/python'
@@ -359,7 +359,8 @@ def test_gripper(fake_arm_io, monkeypatch, capsys):
 
 
 def test_dxl_only():
-    output = subprocess.run([*COMMANDS['dxl_only'][:2], *documented_args('dxl_only'),
+    python = check_launcher(os.environ)
+    output = subprocess.run([python, COMMANDS['dxl_only'][1], *documented_args('dxl_only'),
                              '--fake', '--auto-start', '--duration', '0.1'], cwd=ROOT,
                             env=utf8_env(os.environ), encoding='utf-8', capture_output=True, timeout=30)
     assert output.returncode == 0, output.stdout + output.stderr

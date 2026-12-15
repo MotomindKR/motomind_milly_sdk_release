@@ -3,6 +3,7 @@ from pathlib import Path
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -147,24 +148,32 @@ def utf8_env(env):
 
 
 def check_launcher(env):
-    python = launcher(sys.platform)
+    # On Windows, CreateProcess can find the base interpreter beside the
+    # running process before checking PATH. Match the user's shell explicitly.
+    name = launcher(sys.platform)
+    python = shutil.which(name, path=env.get('PATH', os.defpath))
+    if not python:
+        raise FileNotFoundError(f'{name} is missing from PATH')
+    python = os.path.abspath(python)  # Preserve the virtual environment's symlink.
     probe = 'import sys;print(sys.prefix);print(sys.version.split()[0])'
     actual = subprocess.check_output([python, '-c', probe], env=utf8_env(env), encoding='utf-8').splitlines()
     if actual != [sys.prefix, sys.version.split()[0]]:
         raise RuntimeError(f'{python} on PATH resolves to {actual}, expected {sys.executable}')
-    print(f'{python} on PATH: {actual}', flush=True)
+    print(f'{name} on PATH: {actual}', flush=True)
+    return python
 
 
 def check_examples(root, env, *, isolated_linux=False):
     """Run real entry points with safe arguments before any test dependencies are added."""
     env = utf8_env(env)
-    check_launcher(env)
+    python = check_launcher(env)
     examples = example_commands(root, sys.platform)
     guide = example_commands(root, sys.platform, guide=True)
     # The saved move_zero.py program has no CLI parser. Run it only under fake_arm_io.
     assert guide['camera_preview'] == examples['camera_preview']
     for key, argv in examples.items():
         print('CLI:', shlex.join(argv), flush=True)
+        argv = (python, *argv[1:])
         if key == 'ports':
             subprocess.run(argv, cwd=root, env=env, check=True, timeout=30)
             continue
