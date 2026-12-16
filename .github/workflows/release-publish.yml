@@ -41,17 +41,24 @@ jobs:
             echo "Tag already exists; published versions are never overwritten." >&2
             exit 1
           fi
-      - name: Package only the verified release inventory
+      - name: Download the exact archive tested by Release CI
+        uses: actions/download-artifact@v7
+        with:
+          name: release-bundle
+          path: ${{ runner.temp }}/release-bundle
+      - name: Verify the tested archive checksum
         env:
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          python scripts/ci/package_release.py --out "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/release-bundle"
+          test -f "motomind-milly-sdk-$RELEASE_VERSION.tar.gz"
+          sha256sum -c SHA256SUMS
       - name: Publish approved main commit
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
           gh release create "v$RELEASE_VERSION" \
-            "$RUNNER_TEMP/motomind-milly-sdk-$RELEASE_VERSION.tar.gz" \
-            "$RUNNER_TEMP/SHA256SUMS" \
+            "$RUNNER_TEMP/release-bundle/motomind-milly-sdk-$RELEASE_VERSION.tar.gz" \
+            "$RUNNER_TEMP/release-bundle/SHA256SUMS" \
             --target "$GITHUB_SHA" --title "Milly SDK $RELEASE_VERSION" --notes-file RELEASE_NOTES.md

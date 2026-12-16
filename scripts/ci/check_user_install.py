@@ -12,6 +12,7 @@ import tempfile
 import time
 
 from documented_cli import BREAK, ROOT, check_examples, check_launcher, install_commands, launcher, utf8_env
+from windows_runtime import check_wheels
 
 
 @contextmanager
@@ -98,6 +99,17 @@ def check_install(root, env, commands, args):
 
     # The first SDK install must work without Teaching SDK, OpenCV or pytest preinstalled.
     documented('sdk')
+    run('-c', """
+from importlib.machinery import EXTENSION_SUFFIXES
+from pathlib import Path
+import site
+import motomind_milly._core as core
+
+path = Path(core.__file__).resolve()
+assert path.name == '_core' + EXTENSION_SUFFIXES[0], path
+assert path.is_relative_to(Path(site.getusersitepackages()).resolve()), path
+print(f'Native core loaded directly: {path}')
+""")
     check_dependencies()
     run('-c', """
 from pathlib import Path
@@ -170,6 +182,8 @@ def main():
         version = {'22.04': (3, 10), '24.04': (3, 12)}.get(ubuntu)
         if sys.prefix != '/usr' or sys.version_info[:2] != version or shutil.which('python'):
             raise SystemExit('Expected Ubuntu system python3, without a python command')
+    if sys.platform == 'win32':
+        check_wheels((ROOT/'dist/windows_x86_64').glob('*.whl'))
     commands = install_commands(ROOT, sys.platform, ubuntu)
     with disposable_site('milly-user-site-') as user_base:
         env = utf8_env(os.environ)

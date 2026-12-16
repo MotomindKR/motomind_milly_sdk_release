@@ -9,8 +9,9 @@ import time
 import subprocess
 import sys
 
+import motomind_milly._core as _core
 import motomind_milly as mm
-from motomind_milly import _core, profile
+from motomind_milly import profile
 from motomind_milly import _motion_gravity
 from motomind_robot_model import RobotModel, __version__ as robot_model_version
 
