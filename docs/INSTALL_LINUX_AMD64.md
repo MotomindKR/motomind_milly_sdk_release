@@ -135,6 +135,7 @@ python3 scripts/ci/install_wheels.py
 
 | Release 버전 | Milly SDK | Teaching SDK |
 | --- | --- | --- |
+| 1.3.1 Release | 1.3.1 | 0.1.3 |
 | 1.3.0 Release | 1.3.0 | 0.1.3 |
 | 1.2.0 Release | 1.2.0 | 0.1.3 |
 | 1.1.4 Release | 1.1.4 | 0.1.3 |

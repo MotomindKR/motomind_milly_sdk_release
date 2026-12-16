@@ -2,6 +2,12 @@
 
 사용자에게 영향을 주는 변경 사항을 최신 버전부터 기록합니다.
 
+## 1.3.1
+
+- Windows 11 x64에서 Python SDK와 USB-CAN 연결을 정식 지원합니다. 통합 wheel은 CPython 3.10~3.14 x64를 지원합니다.
+- Windows wheel을 Release 구성으로 빌드해 `_core`를 불러올 때 MSVC 디버그 런타임 DLL을 요구하던 문제를 수정했습니다.
+- 100 Hz 목표의 CAN 프레임 송신 지연을 줄이기 위해 Windows에서 C++ CAN 제어 루프가 동작하는 동안 1 ms 타이머 해상도를 요청합니다. 실제 송신 간격은 OS 스케줄링과 USB-CAN 통신 상태에 따라 달라집니다.
+
 ## 1.3.0
 
 - Linux x86_64 SDK와 로봇 모델을 각각 CPython 3.10~3.14용 통합 wheel로 제공합니다.

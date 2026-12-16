@@ -12,11 +12,14 @@ from email.parser import BytesParser
 
 import yaml
 
+if __package__:
+    from .windows_runtime import WINDOWS_ABIS, WINDOWS_WHEEL_TAG, check_wheels
+else:
+    from windows_runtime import WINDOWS_ABIS, WINDOWS_WHEEL_TAG, check_wheels
+
 LOCAL_ONLY_NAMES = {'.DS_Store', '.milly-sdk-examples-generated', '.milly-sdk-ros-generated', 'RELEASE_REVIEW.md'}
 LOCAL_BUILD_DIRS = {'.git', '.venv', '.venv_ci', '.venv_ros', '.ci-results', 'build', 'install',
                     'log', 'logs', '__pycache__', '.pytest_cache'}
-WINDOWS_ABIS = tuple(f'cp3{minor}' for minor in range(10, 15))
-WINDOWS_WHEEL_TAG = f"{'.'.join(WINDOWS_ABIS)}-{'.'.join(WINDOWS_ABIS)}-win_amd64"
 WINDOWS_EXTENSIONS = tuple(f'.{abi}-win_amd64.pyd' for abi in WINDOWS_ABIS)
 WINDOWS_PYTHON = '>=3.10,<3.15'
 UNIX_ABIS = tuple(f'cp3{minor}' for minor in range(10, 15))
@@ -110,6 +113,7 @@ def inspect_windows_requirements(root, artifacts):
     required = {name for name in artifacts if name.startswith('dist/windows_x86_64/')}
     assert {p.relative_to(root).as_posix() for p in folder.rglob('*.whl')} == required, (
         'unexpected extra Windows wheel in bundle')
+    check_wheels(root/name for name in required)
     lines = (root/'requirements-windows.txt').read_text(encoding='utf-8').splitlines()
     paths = [line.strip().removeprefix('./') for line in lines if line.strip() and not line.lstrip().startswith('#')]
     assert len(paths) == len(required) and set(paths) == required, 'Windows installer wheel list differs from bundle'
@@ -294,7 +298,8 @@ def verify_manifest(root, saved):
         '.github/workflows/release-ci.yml', '.github/workflows/release-publish.yml',
     }
     if (root/'dist/windows_x86_64').exists():
-        required.update({guide_prefix + 'INSTALL_WINDOWS.md', 'requirements-windows.txt'})
+        required.update({guide_prefix + 'INSTALL_WINDOWS.md', 'requirements-windows.txt',
+                         'scripts/ci/windows_runtime.py', 'scripts/ci/check_windows_clean.py'})
     if (root/'dist/macos_arm64').exists():
         required.add(guide_prefix + 'INSTALL_MACOS.md')
     if guide_prefix:
@@ -325,8 +330,8 @@ def main():
     expected = a.version if a.write_manifest else json.loads(manifest.read_text())['sdk_version']
     if not expected or not re.fullmatch(r'\d+\.\d+\.\d+', expected):
         p.error('a MAJOR.MINOR.PATCH version is required')
-    result = inspect(a.root, expected)
     if a.write_manifest:
+        result = inspect(a.root, expected)
         excluded = LOCAL_BUILD_DIRS
         result['files'] = {p.relative_to(a.root).as_posix(): sha(p.read_bytes())
             for p in sorted(a.root.rglob('*')) if p.is_file() and p not in (manifest, legacy_manifest)
@@ -339,7 +344,7 @@ def main():
         legacy_manifest.unlink(missing_ok=True)
     else:
         saved = json.loads(manifest.read_text())
-        verify_manifest(a.root, saved)
+        result = verify_manifest(a.root, saved)
     pairs = sum(Path(name).name.startswith('motomind_milly_sdk-') for name in result['wheels'])
     print(f"Release {result['sdk_version']}: all {pairs} wheel pairs, profiles, calibration and meshes verified")
 

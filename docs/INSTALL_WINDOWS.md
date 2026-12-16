@@ -1,6 +1,6 @@
 # Windows 설치
 
-Windows 11에서 Milly Python SDK 베타를 설치합니다. **CPython 3.10~3.14 x64**를 사용할 수 있습니다. Python 설치가 필요하면 지원 버전의 **Windows installer (64-bit)**를 선택하고 Python을 PATH에 추가하세요. 명령은 release 루트의 CMD, PowerShell, VS Code 터미널에서 실행합니다. [Python Windows 다운로드](https://www.python.org/downloads/windows/)
+Milly Python SDK는 **Windows 11 x64와 CPython 3.10~3.14 x64**를 지원합니다. Python 설치가 필요하면 **Windows installer (64-bit)**를 선택하고 Python을 PATH에 추가하세요. 명령은 release 루트의 CMD, PowerShell, VS Code 터미널에서 실행합니다. [Python Windows 다운로드](https://www.python.org/downloads/windows/)
 
 Milly ROS2 인터페이스는 Linux 전용입니다. Windows에서는 Python SDK를 사용합니다.
 
@@ -43,6 +43,8 @@ python -m pip check
 python -c "import motomind_milly as mm; print(mm.__version__)"
 ```
 
+마지막 명령으로 설치된 SDK 버전을 확인하세요.
+
 지원하는 Python 버전 모두 같은 SDK·모델·Pinocchio wheel을 사용합니다. 위 명령은 Teaching SDK도 포함해 현재 Python의 사용자 경로에 설치합니다.
 
 교시장치만 사용할 때는 Teaching SDK만 설치할 수 있습니다.
@@ -65,6 +67,7 @@ python -m pip install --user "opencv-python>=4.13.0.92,<5" "cv2-enumerate-camera
 
 | Release 버전 | Milly SDK | Teaching SDK |
 | --- | --- | --- |
+| 1.3.1 | 1.3.1 | 0.1.3 |
 | 1.3.0 베타 | 1.3.0 | 0.1.3 |
 | 1.2.0 베타 1 | 1.2.0 | 0.1.3 |
 

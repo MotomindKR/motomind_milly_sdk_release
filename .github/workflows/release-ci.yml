@@ -30,6 +30,19 @@ jobs:
       - run: python scripts/ci/verify_release.py
       - name: Validate published OS commands and required examples
         run: python scripts/ci/documented_cli.py --validate
+      - name: Package and checksum the release archive
+        run: |
+          python scripts/ci/package_release.py --out "$RUNNER_TEMP/release-bundle"
+          cd "$RUNNER_TEMP/release-bundle"
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - name: Share the exact release archive with smoke and publish jobs
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-bundle
+          path: ${{ runner.temp }}/release-bundle/
+          if-no-files-found: error
+          compression-level: 0
       - name: Select release wheel test jobs
         id: matrix
         run: |
@@ -119,12 +132,12 @@ jobs:
           PY
           python scripts/ci/install_wheels.py
           python -m pip check
-      - name: Run documented Python commands through PATH
-        id: cli
-        run: python scripts/ci/documented_cli.py
       - name: Check installed imports, motion and teaching APIs
         id: smoke
         run: python scripts/ci/smoke_wheel.py
+      - name: Run documented Python commands through PATH
+        id: cli
+        run: python scripts/ci/documented_cli.py
       - name: Install binary test dependencies
         id: dependencies
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -204,13 +217,18 @@ jobs:
       - name: Install from the Git LFS checkout
         if: matrix.version == '22.04'
         run: runuser -u milly-ci -- python3 scripts/ci/check_user_install.py --distro
+      - name: Download the verified release archive
+        if: matrix.version == '24.04'
+        uses: actions/download-artifact@v7
+        with:
+          name: release-bundle
+          path: ${{ runner.temp }}/release-bundle
       - name: Unpack and install the public release archive
         if: matrix.version == '24.04'
         shell: bash
         run: |
           work="$(runuser -u milly-ci -- mktemp -d)"
-          python3 scripts/ci/package_release.py --out "$work/archive"
-          cd "$work/archive"
+          cd "$RUNNER_TEMP/release-bundle"
           sha256sum -c SHA256SUMS
           mkdir "$work/unpacked"
           tar -xzf motomind-milly-sdk-*.tar.gz -C "$work/unpacked"
@@ -247,6 +265,33 @@ jobs:
       - name: Run macOS per-user install, CLI and fake examples
         if: runner.os == 'macOS'
         run: python3 scripts/ci/check_user_install.py
+  windows-clean-runtime:
+    name: Clean Windows x64 runtime (CPython 3.14)
+    needs: bundle
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+          architecture: x64
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-bundle
+          path: ${{ runner.temp }}/release-bundle
+      - name: Run headless user install and native import in fresh Windows Server Core
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'release-bundle'
+          $archives = @(Get-ChildItem -LiteralPath $dir -Filter 'motomind-milly-sdk-*.tar.gz')
+          if ($archives.Count -ne 1) { throw 'Expected exactly one release archive' }
+          $sha256 = ((Get-Content (Join-Path $dir 'SHA256SUMS') -Raw) -split '\s+')[0]
+          "Archive SHA-256 $sha256" >> $env:GITHUB_STEP_SUMMARY
+          python scripts/ci/check_windows_clean.py $archives[0].FullName --sha256 $sha256
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   ros:
     name: ROS2 ${{ matrix.distro }} (Ubuntu ${{ matrix.ubuntu }})
     needs: bundle
@@ -307,7 +352,7 @@ jobs:
   gate:
     name: Release gate
     if: always()
-    needs: [bundle, wheels, linux-user-install, desktop-user-install, ros]
+    needs: [bundle, wheels, linux-user-install, desktop-user-install, windows-clean-runtime, ros]
     runs-on: ubuntu-22.04
     steps:
       - name: Require every validation job to pass
@@ -316,8 +361,9 @@ jobs:
           WHEELS: ${{ needs.wheels.result }}
           LINUX_USER_INSTALL: ${{ needs.linux-user-install.result }}
           DESKTOP_USER_INSTALL: ${{ needs.desktop-user-install.result }}
+          WINDOWS_CLEAN_RUNTIME: ${{ needs.windows-clean-runtime.result }}
           ROS: ${{ needs.ros.result }}
         run: |
           test "$BUNDLE" = success && test "$WHEELS" = success &&
             test "$LINUX_USER_INSTALL" = success && test "$DESKTOP_USER_INSTALL" = success &&
-            test "$ROS" = success
+            test "$WINDOWS_CLEAN_RUNTIME" = success && test "$ROS" = success

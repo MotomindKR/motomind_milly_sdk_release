@@ -176,7 +176,7 @@ Fault/전자식 정지 자체는 damping latch를 유지하며, 이후 `shutdown
 
 | 항목 | 기본값 |
 | --- | --- |
-| supervisor / CAN 송신 | 100 Hz |
+| supervisor / CAN 송신 목표 | 100 Hz |
 | 명령 갱신 timeout | 100 ms |
 | 피드백 timeout | 250 ms |
 | 실측 안전 범위 | 명령 범위 양끝에 0.15 rad 여유 (1.0.5부터) |
