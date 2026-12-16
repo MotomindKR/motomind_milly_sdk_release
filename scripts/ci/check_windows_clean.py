@@ -38,6 +38,8 @@ def check_digest(path, expected):
 
 def verify_microsoft_signature(installer, system32):
     command = r"""
+$ErrorActionPreference = 'Stop'
+Import-Module Microsoft.PowerShell.Security
 $signature = Get-AuthenticodeSignature -LiteralPath $env:MILLY_SMOKE_VC_REDIST
 if ($signature.Status -ne 'Valid' -or
     $signature.SignerCertificate.Subject -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)') {
@@ -46,9 +48,12 @@ if ($signature.Status -ne 'Valid' -or
 Write-Output "Verified Microsoft Authenticode signature"
 """
     powershell = system32 / 'WindowsPowerShell/v1.0/powershell.exe'
+    # A parent pwsh can export modules built for PowerShell 7 to Windows PowerShell 5.1.
+    env = os.environ.copy()
+    env['PSModulePath'] = str(powershell.parent / 'Modules')
+    env['MILLY_SMOKE_VC_REDIST'] = str(installer)
     subprocess.run([str(powershell), '-NoProfile', '-NonInteractive', '-Command', command],
-                   env={**os.environ, 'MILLY_SMOKE_VC_REDIST': str(installer)},
-                   check=True, timeout=120)
+                   env=env, check=True, timeout=120)
 
 
 def install_runtime(installer, expected, system32):
