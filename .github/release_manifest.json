@@ -114,7 +114,7 @@
     "ros/src/milly_sdk_ros/setup.py": "4f24a014ce7feeecb9af4dd5d1b585bb7e912a50f2972c054b9ce0652cd4acd5",
     "scripts/check_ros_install.py": "557e7810b6aa9d16ef8f7f2d24bef32dc3ecb2bc3ae5e948a57838ef9f8e3c05",
     "scripts/ci/check_user_install.py": "44ba630f49c90058546cf4144a9b7bfabb9c6867465272b7ce221499f0a56d4b",
-    "scripts/ci/check_windows_clean.py": "7c6c4a1e6a86ace8a9d2def822fd979f11cc8c86cb4fac7ad4048413f9b4d63c",
+    "scripts/ci/check_windows_clean.py": "007c8b1b1743d252e7d1e83f41237aaa4cd9fddcaeb6d91f0ec9c302e13f8cbc",
     "scripts/ci/documented_cli.py": "8d733c33cc4c5928c5e7a57cc69c00f4f172406b91c8b8eaf29fa2a5516c1547",
     "scripts/ci/install_wheels.py": "5f75e1e8f2e56671d114db368004b569cc4849f48228d474055a2f1f4b03cd63",
     "scripts/ci/package_release.py": "0b2dfc99702eac7ff20390d04120ceeef805097b99c6d40ee69101726e78c7c7",
