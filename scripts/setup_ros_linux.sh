@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DISTRO="${1:-}"
 case "$DISTRO" in
-  humble) UBUNTU_VERSION=22.04; PYTHON_MINOR=10 ;;
-  jazzy) UBUNTU_VERSION=24.04; PYTHON_MINOR=12 ;;
+  humble) UBUNTU_VERSION=22.04; PYTHON_MINOR=10; ARCHITECTURES='x86_64 or ARM64' ;;
+  jazzy) UBUNTU_VERSION=24.04; PYTHON_MINOR=12; ARCHITECTURES=x86_64 ;;
   *) echo 'Use scripts/setup_ros_humble.sh or scripts/setup_ros_jazzy.sh.' >&2; exit 2 ;;
 esac
 shift
@@ -15,13 +15,17 @@ for arg in "$@"; do
     --dry-run) DRY_RUN=true ;;
     --help)
       echo "Usage: bash scripts/setup_ros_$DISTRO.sh [--dry-run]"
-      echo "Requires Ubuntu $UBUNTU_VERSION x86_64 and an installed ROS 2 $DISTRO environment."
+      echo "Requires Ubuntu $UBUNTU_VERSION ($ARCHITECTURES) and an installed ROS 2 $DISTRO environment."
       echo 'Installs Python wheels to the system Python user site.'
       exit 0 ;;
     *) echo 'Unknown argument. Use --help.' >&2; exit 2 ;;
   esac
 done
-[[ "$(uname -m)" == x86_64 ]] || { echo 'Requires x86_64.' >&2; exit 1; }
+MACHINE="$(uname -m)"
+case "$DISTRO:$MACHINE" in
+  humble:aarch64|humble:arm64|humble:x86_64|jazzy:x86_64) ;;
+  *) echo "ROS 2 $DISTRO on Ubuntu $UBUNTU_VERSION requires $ARCHITECTURES." >&2; exit 1 ;;
+esac
 [[ -f /etc/os-release && "$(. /etc/os-release; echo "${ID:-}:${VERSION_ID:-}")" == "ubuntu:$UBUNTU_VERSION" ]] || {
   echo "Requires Ubuntu $UBUNTU_VERSION." >&2; exit 1;
 }
@@ -40,23 +44,52 @@ PYTHON=/usr/bin/python3
 [[ -f "$ROOT/ros/src/milly_sdk_ros/package.xml" ]] || { echo 'ROS sources missing; use the complete release bundle.' >&2; exit 1; }
 BUILD_BASE=build/ros-native
 INSTALL_BASE=install/ros-native
-PIP_ENV=()
+PIP_ENV=(env)
 unset PYTHONNOUSERSITE
 if [[ "$DISTRO" == jazzy ]]; then
-  PIP_ENV=(env PIP_BREAK_SYSTEM_PACKAGES=1)
+  PIP_ENV+=(PIP_BREAK_SYSTEM_PACKAGES=1)
 fi
 run() {
   if "$DRY_RUN"; then printf '[dry-run]'; printf ' %q' "$@"; printf '\n'; else "$@"; fi
 }
-APT=(apt-get)
-if [[ $EUID -ne 0 ]]; then
-  command -v sudo >/dev/null || { echo 'sudo is required to install ROS build dependencies.' >&2; exit 1; }
-  APT=(sudo apt-get)
-fi
-run "${APT[@]}" update
-run "${APT[@]}" install -y build-essential cmake python3-pip python3-yaml python3-tk python3-cairo python3-cffi \
-  python3-colcon-common-extensions libusb-1.0-0 libgomp1 \
+APT_PACKAGES=(
+  build-essential cmake python3-pip python3-yaml python3-tk python3-cairo python3-cffi
+  python3-colcon-common-extensions libusb-1.0-0 libgomp1
   "ros-$DISTRO-rosidl-default-generators" "ros-$DISTRO-robot-state-publisher" "ros-$DISTRO-rviz2"
+)
+NEEDS_APT=true
+if [[ "$MACHINE" != x86_64 ]] && ! "$DRY_RUN"; then
+  NEEDS_APT=false
+  for package in "${APT_PACKAGES[@]}"; do
+    if [[ "$(dpkg-query -W -f='${db:Status-Abbrev}' "$package" 2>/dev/null)" != 'ii ' ]]; then
+      NEEDS_APT=true
+      break
+    fi
+  done
+fi
+if "$NEEDS_APT"; then
+  APT=(apt-get)
+  DPKG=(dpkg)
+  if [[ $EUID -ne 0 ]]; then
+    if ! "$DRY_RUN" && ! command -v sudo >/dev/null; then
+      echo 'sudo is required to install ROS build dependencies.' >&2
+      exit 1
+    fi
+    APT=(sudo apt-get)
+    DPKG=(sudo dpkg)
+  fi
+  if [[ "$MACHINE" != x86_64 ]]; then
+    if "$DRY_RUN"; then
+      run "${DPKG[@]}" --audit
+    elif ! audit="$("${DPKG[@]}" --audit)" || [[ -n "$audit" ]]; then
+      printf 'ROS build dependency %s is missing or unconfigured. Resolve the issues from %s --audit before retrying.\n' "$package" "${DPKG[*]}" >&2
+      printf '%s\n' "$audit" >&2
+      exit 1
+    fi
+  fi
+  run "${APT[@]}" update
+  run "${APT[@]}" install -y "${APT_PACKAGES[@]}"
+fi
 run env PYTHONNOUSERSITE=1 "$PYTHON" "$ROOT/scripts/ci/verify_release.py"
 run "${PIP_ENV[@]}" "$PYTHON" "$ROOT/scripts/ci/install_wheels.py" --user
 run "$PYTHON" -m pip check

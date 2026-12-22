@@ -5,6 +5,7 @@
 ## 시작하기
 
 * [Linux AMD64 설치](docs/INSTALL_LINUX_AMD64.md)
+* [Linux ARM64 설치](docs/INSTALL_LINUX_ARM64.md)
 * [Windows 설치](docs/INSTALL_WINDOWS.md)
 * [macOS 설치](docs/INSTALL_MACOS.md)
 * [예제 선택](docs/examples.md)

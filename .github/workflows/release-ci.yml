@@ -4,6 +4,8 @@ on:
     branches: [main]
   push:
     branches: [main]
+  schedule:
+    - cron: '0 18 * * 0'  # Monday 03:00 KST: notice when a new dependency release breaks installation
   workflow_dispatch:
   workflow_call:
 permissions:
@@ -16,7 +18,8 @@ jobs:
     name: Bundle integrity
     runs-on: ubuntu-22.04
     outputs:
-      wheel_matrix: ${{ steps.matrix.outputs.value }}
+      wheel_matrix: ${{ steps.matrix.outputs.wheels }}
+      linux_user_install_matrix: ${{ steps.matrix.outputs.linux_user_install }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -43,14 +46,13 @@ jobs:
           path: ${{ runner.temp }}/release-bundle/
           if-no-files-found: error
           compression-level: 0
-      - name: Select release wheel test jobs
+      - name: Select release wheel and Linux user install jobs
         id: matrix
-        run: |
-          matrix="$(python scripts/ci/wheel_matrix.py)"
-          printf 'value=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+        run: python scripts/ci/wheel_matrix.py --github-output >> "$GITHUB_OUTPUT"
       - name: Teaching USB setup without system changes
         run: |
           bash -n scripts/set_can_interface.sh
+          bash -n scripts/setup_gs_usb.sh
           bash -n scripts/setup_teaching_usb.sh
           bash scripts/setup_teaching_usb.sh --dry-run
   wheels:
@@ -92,10 +94,7 @@ jobs:
       # Default distro Pythons run in the separate clean Ubuntu jobs below.
       - name: Native user install and documented CLI on additional Linux Pythons
         id: native_cli
-        if: >-
-          runner.os == 'Linux' &&
-          !(matrix.runner == 'ubuntu-22.04' && matrix.python == '3.10') &&
-          !(matrix.runner == 'ubuntu-24.04' && matrix.python == '3.12')
+        if: runner.os == 'Linux' && matrix.python != matrix.distro_python
         env:
           EXPECTED_PYTHON: ${{ matrix.python }}
         run: |
@@ -127,7 +126,7 @@ jobs:
           assert sys.prefix != sys.base_prefix
           assert f'{sys.version_info.major}.{sys.version_info.minor}' == os.environ['WHEEL_PYTHON_VERSION']
           architecture = platform.machine().lower()
-          assert {'amd64': 'x64', 'x86_64': 'x64'}.get(architecture, architecture) == os.environ['WHEEL_ARCH']
+          assert {'amd64': 'x64', 'x86_64': 'x64', 'aarch64': 'arm64'}.get(architecture, architecture) == os.environ['WHEEL_ARCH']
           print(platform.platform(), platform.machine(), sys.version)
           PY
           python scripts/ci/install_wheels.py
@@ -138,6 +137,15 @@ jobs:
       - name: Run documented Python commands through PATH
         id: cli
         run: python scripts/ci/documented_cli.py
+      - name: Exercise the Linux SocketCAN transport and unmodified CLI programs
+        id: socketcan
+        if: runner.os == 'Linux' && matrix.python == matrix.distro_python
+        run: |
+          if ! sudo modprobe -a can_raw vcan vxcan; then
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)"
+            sudo modprobe -a can_raw vcan vxcan
+          fi
+          bash scripts/ci/run_linux_can.sh --examples
       - name: Install binary test dependencies
         id: dependencies
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -147,10 +155,10 @@ jobs:
             'mujoco-core==4.1.0; python_version >= "3.11"'
           python -m pip check
           python -m pip freeze --all | tee .ci-results/pip-freeze.txt
-      - name: Run README examples with Fake CAN and fake device discovery
+      - name: Run README examples with Fake CAN and simulated teaching ports
         id: examples
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
-        run: python -m pytest -v scripts/ci/test_readme_examples.py --junitxml=.ci-results/readme-examples.xml
+        run: python -m pytest -v scripts/ci/test_readme_examples.py scripts/ci/test_teaching_port.py --junitxml=.ci-results/readme-examples.xml
       - name: Run Python SDK guide with fake devices
         id: python_guide
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
@@ -172,6 +180,7 @@ jobs:
             echo '| Check | Result |'
             echo '| --- | --- |'
             echo '| Additional Linux native smoke | ${{ steps.native_cli.outcome }} |'
+            echo '| Linux virtual CAN | ${{ steps.socketcan.outcome }} |'
             echo '| Documented CLI | ${{ steps.cli.outcome }} |'
             echo '| Clean virtual environment | ${{ steps.venv.outcome }} |'
             echo '| Manifest wheels and pip check | ${{ steps.install.outcome }} |'
@@ -189,52 +198,44 @@ jobs:
           path: .ci-results/
           include-hidden-files: true
   linux-user-install:
-    name: User install (Ubuntu ${{ matrix.version }})
+    name: User install (Ubuntu ${{ matrix.ubuntu }}${{ matrix.arch == 'arm64' && ', arm64' || '' }})
     needs: bundle
-    runs-on: ubuntu-${{ matrix.version }}
-    container: ubuntu:${{ matrix.version }}
+    runs-on: ${{ matrix.runner }}
+    container: ubuntu:${{ matrix.ubuntu }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - version: '22.04'
-            glib: libglib2.0-0
-          - version: '24.04'
-            glib: libglib2.0-0t64
+      matrix: ${{ fromJSON(needs.bundle.outputs.linux_user_install_matrix) }}
     steps:
-      - name: Install the distro Python and runtime packages
+      - name: Install only what the checkout needs
         env:
-          GLIB: ${{ matrix.glib }}
+          EXPECTED_MACHINE: ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}
         run: |
+          test "$(uname -m)" = "$EXPECTED_MACHINE"
           apt-get update
-          apt-get install -y git git-lfs python3-pip python3-yaml libusb-1.0-0 libgomp1 libgl1 "$GLIB"
-          useradd --create-home --shell /bin/bash milly-ci
+          apt-get install -y --no-install-recommends ca-certificates git git-lfs
       - uses: actions/checkout@v6
         with:
           lfs: true
           persist-credentials: false
-      - name: Install from the Git LFS checkout
-        if: matrix.version == '22.04'
-        run: runuser -u milly-ci -- python3 scripts/ci/check_user_install.py --distro
+      - name: Install from the Git LFS checkout as a new customer
+        if: matrix.ubuntu == '22.04'
+        run: bash scripts/ci/run_clean_install.sh
       - name: Download the verified release archive
-        if: matrix.version == '24.04'
+        if: matrix.ubuntu == '24.04'
         uses: actions/download-artifact@v7
         with:
           name: release-bundle
           path: ${{ runner.temp }}/release-bundle
-      - name: Unpack and install the public release archive
-        if: matrix.version == '24.04'
+      - name: Install from the public release archive as a new customer
+        if: matrix.ubuntu == '24.04'
         shell: bash
         run: |
-          work="$(runuser -u milly-ci -- mktemp -d)"
           cd "$RUNNER_TEMP/release-bundle"
           sha256sum -c SHA256SUMS
-          mkdir "$work/unpacked"
-          tar -xzf motomind-milly-sdk-*.tar.gz -C "$work/unpacked"
-          cd "$work/unpacked"/motomind-milly-sdk-*
-          python3 scripts/ci/verify_release.py
-          runuser -u milly-ci -- python3 scripts/ci/check_user_install.py --distro
+          mkdir /sdk
+          tar -xzf motomind-milly-sdk-*.tar.gz -C /sdk --strip-components=1
+          bash /sdk/scripts/ci/run_clean_install.sh
   desktop-user-install:
     env:
       PYTHONUTF8: '1'
@@ -265,6 +266,14 @@ jobs:
       - name: Run macOS per-user install, CLI and fake examples
         if: runner.os == 'macOS'
         run: python3 scripts/ci/check_user_install.py
+      - name: Install with Homebrew Python, which has no tkinter
+        if: runner.os == 'macOS'
+        run: |
+          brew install python@3.13
+          "$(brew --prefix python@3.13)/bin/python3.13" -m venv "$RUNNER_TEMP/brew-venv"
+          source "$RUNNER_TEMP/brew-venv/bin/activate"
+          python3 scripts/ci/install_wheels.py
+          python3 -c 'import tkinter; import motomind_milly'
   windows-clean-runtime:
     name: Clean Windows x64 runtime (CPython 3.14)
     needs: bundle
@@ -293,20 +302,29 @@ jobs:
           python scripts/ci/check_windows_clean.py $archives[0].FullName --sha256 $sha256
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   ros:
-    name: ROS2 ${{ matrix.distro }} (Ubuntu ${{ matrix.ubuntu }})
+    name: ROS2 ${{ matrix.distro }} (Ubuntu ${{ matrix.ubuntu }}, ${{ matrix.arch }})
     needs: bundle
-    runs-on: ubuntu-${{ matrix.ubuntu }}
+    runs-on: ${{ matrix.runner }}
     container: ${{ matrix.image }}
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
         include:
-          - distro: humble
+          - runner: ubuntu-22.04
+            distro: humble
             ubuntu: '22.04'
+            arch: x64
             image: ros:humble-ros-base-jammy
-          - distro: jazzy
+          - runner: ubuntu-22.04-arm
+            distro: humble
+            ubuntu: '22.04'
+            arch: arm64
+            image: ros:humble-ros-base-jammy
+          - runner: ubuntu-24.04
+            distro: jazzy
             ubuntu: '24.04'
+            arch: x64
             image: ros:jazzy-ros-base-noble
     env:
       ROS_LOCALHOST_ONLY: '1'
@@ -317,14 +335,23 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: Install Git LFS and the virtual display
+      - name: Check the native architecture and install the virtual display
+        env:
+          EXPECTED_MACHINE: ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}
         run: |
+          test "$(uname -m)" = "$EXPECTED_MACHINE"
           apt-get update
-          apt-get install -y git-lfs xvfb xauth xdotool
-      - uses: actions/checkout@v6
+          apt-get install -y xvfb xauth xdotool
+      - name: Download the verified release archive
+        uses: actions/download-artifact@v7
         with:
-          lfs: true
-          persist-credentials: false
+          name: release-bundle
+          path: ${{ runner.temp }}/release-bundle
+      - name: Restore the verified release archive
+        run: |
+          cd "$RUNNER_TEMP/release-bundle"
+          sha256sum -c SHA256SUMS
+          tar -xzf motomind-milly-sdk-*.tar.gz -C "$GITHUB_WORKSPACE" --strip-components=1
       - name: Install through the public ROS setup script
         run: |
           bash "$ROS_SETUP"
@@ -347,12 +374,48 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: results-ros-${{ matrix.distro }}-ubuntu-${{ matrix.ubuntu }}
+          name: results-ros-${{ matrix.distro }}-ubuntu-${{ matrix.ubuntu }}-${{ matrix.arch }}
           path: ros-test-results.xml
+  ros-bringup:
+    name: ROS2 ${{ matrix.distro }} driver on virtual CAN
+    needs: bundle
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            distro: humble
+            image: ros:humble-ros-base-jammy
+          - runner: ubuntu-24.04
+            distro: jazzy
+            image: ros:jazzy-ros-base-noble
+    steps:
+      - name: Download the verified release archive
+        uses: actions/download-artifact@v7
+        with:
+          name: release-bundle
+          path: ${{ runner.temp }}/release-bundle
+      - name: Load the virtual CAN modules
+        run: |
+          if ! sudo modprobe -a can_raw vxcan; then
+            sudo apt-get update
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)"
+            sudo modprobe -a can_raw vxcan
+          fi
+      - name: Launch the documented driver with its default options
+        run: |
+          cd "$RUNNER_TEMP/release-bundle"
+          sha256sum -c SHA256SUMS
+          docker run --rm --privileged -v "$PWD:/release:ro" ${{ matrix.image }} bash -euc '
+            mkdir /sdk
+            tar -xzf /release/motomind-milly-sdk-*.tar.gz -C /sdk --strip-components=1
+            bash /sdk/scripts/ci/run_ros_bringup.sh'
   gate:
     name: Release gate
     if: always()
-    needs: [bundle, wheels, linux-user-install, desktop-user-install, windows-clean-runtime, ros]
+    needs: [bundle, wheels, linux-user-install, desktop-user-install, windows-clean-runtime, ros, ros-bringup]
     runs-on: ubuntu-22.04
     steps:
       - name: Require every validation job to pass
@@ -363,7 +426,9 @@ jobs:
           DESKTOP_USER_INSTALL: ${{ needs.desktop-user-install.result }}
           WINDOWS_CLEAN_RUNTIME: ${{ needs.windows-clean-runtime.result }}
           ROS: ${{ needs.ros.result }}
+          ROS_BRINGUP: ${{ needs.ros-bringup.result }}
         run: |
           test "$BUNDLE" = success && test "$WHEELS" = success &&
             test "$LINUX_USER_INSTALL" = success && test "$DESKTOP_USER_INSTALL" = success &&
-            test "$WINDOWS_CLEAN_RUNTIME" = success && test "$ROS" = success
+            test "$WINDOWS_CLEAN_RUNTIME" = success && test "$ROS" = success &&
+            test "$ROS_BRINGUP" = success

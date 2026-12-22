@@ -14,6 +14,9 @@ from motomind_teaching._profiles import load_profile
 from motomind_teaching.serial_access import DEFAULT_PORT
 
 
+POSE_DIFFERENCE_RAD = .5  # Mark a larger Milly/teaching difference in the start table.
+
+
 def positive(value):
     value = float(value)
     if not math.isfinite(value) or value <= 0:
@@ -100,22 +103,57 @@ def _windows_enter_pressed():
     return key == '\r'
 
 
-def wait_for_enter(controller, rate_hz):
-    """Keep fresh DXL reads/force updates while waiting; disconnect cancels start."""
+def print_angles(controller, milly=None):
+    """List every teaching angle, and Milly's when given, for a check before the start."""
+    angles = controller.device.read_unclipped_positions()
+    outside = controller.policy.outside_safety(angles)
+    print('Check the angles (rad) before you start:')
+    print(f"  {'axis':<8}{'teaching':>10}" + (f"{'Milly':>10}{'diff':>10}" if milly is not None else ''))
+    for i, (name, angle) in enumerate(zip(controller.joint_names, angles)):
+        row, note = f'  {name:<8}{angle:>+10.3f}', ''
+        if milly is not None and milly[i] is None:
+            row += f"{'-':>10}{'-':>10}"
+        elif milly is not None:
+            row += f'{milly[i]:>+10.3f}{angle - milly[i]:>+10.3f}'
+            if abs(angle - milly[i]) > POSE_DIFFERENCE_RAD:
+                note = '  <-- different pose'
+        if i in outside:
+            note = '  <-- outside safety range'
+        print(row + note)
+    print('Each angle must match the real pose of the teaching device. If one looks wrong, press Ctrl+C.', flush=True)
+
+
+def _live_angles(controller):
+    angles = controller.device.read_unclipped_positions()
+    outside = controller.policy.outside_safety(angles)
+    return 'Now ' + ''.join(f"{f'J{i + 1}' if i < 6 else 'G'} {angle:+.2f}{'!' if i in outside else ' '}"
+                            for i, angle in enumerate(angles))
+
+
+def wait_for_enter(controller, step, rate_hz):
+    """Call step() for fresh DXL reads/force updates while waiting; disconnect cancels start."""
     windows = sys.platform == 'win32'
     if windows and (sys.stdin is None or not sys.stdin.isatty()):
-        raise RuntimeError('On Windows, run teleop in an interactive terminal to press Enter.')
+        raise RuntimeError('On Windows, run this example in an interactive terminal to press Enter.')
 
-    print('DXL ready. Support both devices and compare their poses. Enter to start Milly; Ctrl+C to cancel.', flush=True)
-    print('Teaching positions (rad):', controller.step(), flush=True)
-    while True:
-        start = time.monotonic()
-        controller.step()
-        if windows:
-            if _windows_enter_pressed():
+    live, next_line = sys.stdout.isatty(), -math.inf
+    try:
+        while True:
+            start = time.monotonic()
+            step()
+            if live and start >= next_line:
+                print('\r' + _live_angles(controller), end='', flush=True)
+                next_line = start + .2
+            if windows:
+                if _windows_enter_pressed():
+                    print(flush=True)
+                    return
+            elif select.select([sys.stdin], [], [], 0)[0]:
+                if not sys.stdin.readline():
+                    raise EOFError('input closed; start cancelled')
                 return
-        elif select.select([sys.stdin], [], [], 0)[0]:
-            if not sys.stdin.readline():
-                raise EOFError('input closed; start cancelled')
-            return
-        time.sleep(max(0., 1 / rate_hz - (time.monotonic() - start)))
+            time.sleep(max(0., 1 / rate_hz - (time.monotonic() - start)))
+    except BaseException:
+        if live:
+            print(flush=True)  # keep the next message off the live line
+        raise

@@ -10,12 +10,18 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 GUIDES = {'linux': 'INSTALL_LINUX_AMD64.md', 'darwin': 'INSTALL_MACOS.md',
           'win32': 'INSTALL_WINDOWS.md'}
+ARM_GUIDE = 'INSTALL_LINUX_ARM64.md'
+# Ubuntu releases that CI and smoke runs check on ARM64 before the public guide may name
+# them (no real-robot verification yet). Each reuses the documented release's commands
+# with its own pip prefix. Remove an entry in the same change that documents the release.
+ARM_UNDOCUMENTED = {'24.04': '22.04'}
 LABELS = {'# Linux / macOS': ('linux', 'darwin'), '# Windows': ('win32',),
           '# Linux': ('linux',)}
 PREFIX = 'examples/python/'
 PRODUCT = ('--product-id', 'MILLY_ABCD')
 PORT = ('--port', 'PORT')
 SERIAL = ('-m', 'serial.tools.list_ports', '-v')
+CHECK_PORT = ('-m', 'motomind_teaching.check_port')
 BREAK = 'PIP_BREAK_SYSTEM_PACKAGES=1'
 
 
@@ -23,11 +29,15 @@ def launcher(system):
     return 'python' if system == 'win32' else 'python3'
 
 
-def blocks(root, name):
+def guide_text(root, name):
     path = root / 'docs' / name
     if not path.exists() and (root / 'scripts/release_ci').is_dir():
         path = root / name  # development tree
-    text = path.read_text(encoding='utf-8')
+    return path.read_text(encoding='utf-8')
+
+
+def blocks(root, name):
+    text = guide_text(root, name)
     for match in re.finditer(r'^```(\w*)\n(.*?)^```$', text, re.M | re.S):
         language, body = match.groups()
         if language == 'python':
@@ -48,6 +58,7 @@ def example_commands(root, system, *, guide=False):
             **{key: (*PRODUCT, '--gui=false') for key in (
                 'move_j_test', 'move_p_test', 'move_mit_test', 'gravity_float')},
             'gripper_test': PRODUCT, 'ports': SERIAL[1:], 'dxl_only': PORT,
+            'port_check': (*CHECK_PORT[1:], *PORT),
             'milly_teleop': (*PRODUCT, *PORT),
             'milly_teleop_gravity': (*PRODUCT, *PORT, '--gravity-compensation'),
         })
@@ -55,7 +66,7 @@ def example_commands(root, system, *, guide=False):
             expected['camera_by_path'] = ('--device', '/dev/v4l/by-path/pci-0000:80:14.0-usb-0:9:1.0-video-index0')
     commands = {}
     for where, language, lines in blocks(root, name):
-        if language == 'text' and lines and lines[0].startswith('torque ='):
+        if language == 'text' and lines and lines[0].startswith(('torque =', 'Check the angles')):
             continue
         if not lines or lines[0] not in LABELS:
             raise ValueError(f'{where}: expected an OS comment')
@@ -71,7 +82,7 @@ def example_commands(root, system, *, guide=False):
                 raise ValueError(f'{where}: expected {launcher(system)} in {line}')
             target = argv[1]
             if target == '-m':
-                key = 'ports'
+                key = 'port_check' if argv[1:3] == CHECK_PORT else 'ports'
             elif target == 'move_zero.py' and guide:
                 key = 'move_zero'
             elif re.fullmatch(r'examples/python/[a-z_]+\.py', target) and (root/target).is_file():
@@ -91,9 +102,10 @@ def example_commands(root, system, *, guide=False):
     return commands
 
 
-def install_commands(root, system, ubuntu=None):
+def install_commands(root, system, ubuntu=None, *, machine=None):
     """Select native commands by their OS comments, not by guessing from the pip flags."""
-    name = GUIDES[system]
+    is_arm = system == 'linux' and (machine or '').lower() in ('arm64', 'aarch64')
+    name = ARM_GUIDE if is_arm else GUIDES[system]
     python = launcher(system)
     prefix = (BREAK,) if system == 'linux' and ubuntu == '24.04' else ()
     install = (python, 'scripts/ci/install_wheels.py', '--user')
@@ -102,22 +114,43 @@ def install_commands(root, system, ubuntu=None):
         'opencv-python>=4.13.0.92,<5', 'cv2-enumerate-cameras>=1.4,<2')
     expected = {'sdk': (*prefix, *install), 'camera': (*prefix, *pip, *camera),
                 'discover': (python, PREFIX+'discover_robots.py')}
+    port = {'win32': 'COM1', 'darwin': '/dev/cu.usbserial-1234',
+            'linux': '/dev/ttyACM0'}[system]
+    expected['ports'] = (python, *SERIAL)
+    expected['port_check'] = (python, *CHECK_PORT, '--port', port)
+    if system != 'win32':
+        expected['port_access'] = (python, *CHECK_PORT, '--access-only', '--port', port)
     if system == 'linux':
+        if is_arm:
+            expected['gs_usb'] = ('bash', 'scripts/setup_gs_usb.sh')
+            if ubuntu == '22.04':
+                expected['humble'] = ('bash', 'scripts/setup_ros_humble.sh')
+                expected['ros_env'] = ('source', 'scripts/ros_env.sh')
+            expected['can_devices'] = ('ip', '-br', 'link', 'show', 'type', 'can')
+            expected['can_list'] = (python, 'scripts/list_can_interfaces.py')
+            expected['can_watch'] = (*expected['can_list'], '--watch')
+            expected['discover_one'] = (*expected['discover'], '--interface', 'CAN_IF')
+        else:
+            expected['can_status'] = ('ip', '-details', 'link', 'show', 'can0')
         expected.update(teaching=(*prefix, *pip, 'dist/teaching/*.whl'),
                         can=('bash', 'scripts/set_can_interface.sh'),
-                        can_status=('ip', '-details', 'link', 'show', 'can0'),
                         camera_list=(python, PREFIX+'camera_preview.py', '--list'),
                         camera_group=('sudo', 'usermod', '-aG', 'video', '$USER'),
-                        camera_start=(python, PREFIX+'camera_preview.py'),
-                        port_check=('teaching-check-port', '--port', '/dev/ttyACM0'))
+                        camera_start=(python, PREFIX+'camera_preview.py'))
+        if is_arm:
+            expected['can'] += ('CAN_IF',)
     else:
-        expected['ports'] = (python, *SERIAL)
         if system == 'win32':
-            expected['teaching'] = (*pip, 'dist/teaching/motomind_teaching_sdk-0.1.3-py3-none-any.whl')
+            expected['teaching'] = (*pip, 'dist/teaching/motomind_teaching_sdk-0.1.4-py3-none-any.whl')
         else:
-            expected.update(dxl=(python, PREFIX+'dxl_only.py', '--port', '/dev/cu.wchusbserialXXXXXXXXXXX'),
+            expected.update(dxl=(python, PREFIX+'dxl_only.py', '--port', port),
                             camera_list=(python, PREFIX+'camera_preview.py', '--list'),
                             camera_start=(python, PREFIX+'camera_preview.py', '--device', '1'))
+    if is_arm and ubuntu in ARM_UNDOCUMENTED:
+        if ubuntu in guide_text(root, name):
+            raise ValueError(f'{name} mentions {ubuntu}; remove it from ARM_UNDOCUMENTED')
+        install_commands(root, system, ARM_UNDOCUMENTED[ubuntu], machine=machine)
+        return expected
     commands = {}
     for where, _, lines in blocks(root, name):
         active = True
@@ -140,6 +173,32 @@ def install_commands(root, system, ubuntu=None):
         if key not in commands:
             raise ValueError(f'{name} {ubuntu or system}: missing command: {shlex.join(wanted)}')
     return commands
+
+
+def guide_apt(root, section, ubuntu, *, machine):
+    """The `sudo apt` commands a customer runs in one section of the Linux install guide."""
+    name = ARM_GUIDE if machine.lower() in ('arm64', 'aarch64') else GUIDES['linux']
+    if name == ARM_GUIDE:
+        ubuntu = ARM_UNDOCUMENTED.get(ubuntu, ubuntu)
+    body = re.search(rf'^## {re.escape(section)}\n(.*?)(?=^## |\Z)', guide_text(root, name), re.M | re.S)[1]
+    commands = []
+    for block in re.findall(r'^```bash\n(.*?)^```$', body, re.M | re.S):
+        active = True
+        for line in block.splitlines():
+            if line.startswith('# '):
+                active = not line.startswith('# Ubuntu ') or line.split()[2] == ubuntu
+            elif active and line.startswith('sudo apt '):
+                commands.append(shlex.split(line))
+    if not any(command[2] == 'install' for command in commands):
+        raise ValueError(f'{name}: no apt install command in {section}')
+    return commands
+
+
+def adapter_connected(python, env):
+    """Only list USB devices. Checks must never talk to a robot that happens to be plugged in."""
+    probe = ('import libusb_package as usb; '
+             'print(len(list(usb.find(find_all=True, idVendor=0x1D50, idProduct=0x606F))))')
+    return subprocess.check_output([python, '-c', probe], env=env, encoding='utf-8', timeout=30).strip() != '0'
 
 
 def utf8_env(env):
@@ -177,9 +236,15 @@ def check_examples(root, env, *, isolated_linux=False):
         if key == 'ports':
             subprocess.run(argv, cwd=root, env=env, check=True, timeout=30)
             continue
-        if key == 'discover_robots' and isolated_linux:
-            if sys.platform != 'linux' or Path('/sys/class/net/can0').exists():
-                raise RuntimeError('Unplugged discovery requires a Linux container without can0')
+        unplugged = isolated_linux
+        if key == 'discover_robots' and sys.platform != 'linux':
+            unplugged = not adapter_connected(python, env)
+            if not unplugged:
+                print('Unplugged discovery skipped: a USB-CAN adapter is connected', flush=True)
+        if key == 'discover_robots' and unplugged:
+            if isolated_linux and any(
+                    path.read_text().strip() == '280' for path in Path('/sys/class/net').glob('*/type')):
+                raise RuntimeError('Unplugged discovery requires a Linux container without CAN devices')
             result = subprocess.run(argv, cwd=root, env=env, capture_output=True,
                                     encoding='utf-8', timeout=30)
             if result.returncode != 1 or 'no robots found' not in result.stdout:
@@ -199,6 +264,8 @@ if __name__ == '__main__':
             example_commands(ROOT, system, guide=True)
             for version in (('22.04', '24.04') if system == 'linux' else (None,)):
                 install_commands(ROOT, system, version)
+                if system == 'linux':
+                    install_commands(ROOT, system, version, machine='aarch64')
         print('Validated OS-specific commands in INSTALL, Python examples and SDK guide.')
     elif not sys.argv[1:]:
         check_examples(ROOT, os.environ.copy())

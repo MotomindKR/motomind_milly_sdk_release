@@ -2,14 +2,16 @@
 """Teaching device only: selected torque ON, mapped positions, then torque OFF."""
 import time
 
-from _teaching import parser, session, setup
+from _teaching import parser, print_angles, session, setup, wait_for_enter
 
 
-def run_device(dev, controller, *, rate_hz=30., duration=None, confirm=input):
+def run_device(dev, controller, *, rate_hz=30., duration=None, confirm=wait_for_enter):
     with session(dev):
         print('DXL IDs:', ', '.join(map(str, dev.ids)))
         print('Torque axes:', controller.ids)
-        confirm('Support the teaching device. Enter to enable DXL torque; Ctrl+C to cancel: ')
+        print_angles(controller)
+        print('Support the teaching device. Enter to enable DXL torque; Ctrl+C to cancel.', flush=True)
+        confirm(controller, dev.read_positions, rate_hz)
         controller.enable()
         started = time.monotonic()
         while duration is None or time.monotonic() - started < duration:
@@ -29,7 +31,7 @@ def main():
     try:
         dev, controller, _ = setup(args, fake=args.fake)
         run_device(dev, controller, rate_hz=args.rate_hz, duration=args.duration,
-                   confirm=(lambda _: None) if args.auto_start else input)
+                   confirm=(lambda *_: None) if args.auto_start else wait_for_enter)
         return 0
     except (KeyboardInterrupt, EOFError):
         print('Stopped by operator.')

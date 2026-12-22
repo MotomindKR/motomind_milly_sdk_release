@@ -10,6 +10,8 @@ buses for the ID board and reads the product ID off it — no motor enable or mo
   python3 examples/python/discover_robots.py --interface can0  # Linux / macOS
   python examples/python/discover_robots.py --interface can0  # Windows
 
+Linux scans active CAN interfaces. macOS and Windows default to can0.
+Pass --interface to restrict the search to the connected bus.
 Ten 100 ms rounds must return the same product ID. A silent initial probe
 stops the check early. Follow the CAN setup instructions for your OS first.
 """

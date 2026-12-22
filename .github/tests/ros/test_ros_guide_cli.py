@@ -7,6 +7,7 @@ import re
 import shlex
 import signal
 import subprocess
+import time
 from urllib.parse import unquote, urlparse
 import xml.etree.ElementTree as ET
 
@@ -36,6 +37,33 @@ def cli(command, **kwargs):
     result = subprocess.run(command, cwd=SDK, text=True, capture_output=True, timeout=20, **kwargs)
     assert result.returncode == 0, f'{shlex.join(command)}\n{result.stdout}\n{result.stderr}'
     return result.stdout
+
+
+def rviz_window(pid):
+    # RViz can remove its splash window while XQueryTree enumerates children.
+    command = ['xdotool', 'search', '--all', '--onlyvisible', '--pid', pid, '--name', 'RViz']
+    deadline = time.monotonic() + 20
+    while True:
+        result = subprocess.run(command, text=True, capture_output=True, timeout=3)
+        if result.returncode == 0 and result.stdout.strip():
+            return result.stdout.splitlines()[0]
+        disappearing = 'BadWindow' in result.stderr and 'X_QueryTree' in result.stderr
+        if result.returncode != 1 or (result.stderr.strip() and not disappearing):
+            pytest.fail(f'{shlex.join(command)} failed: {result.stderr}')
+        if time.monotonic() >= deadline:
+            pytest.fail(f'No visible RViz window for PID {pid}: {result.stderr}')
+        time.sleep(0.1)
+
+
+def test_rviz_search_rechecks_only_transient_window_errors(monkeypatch):
+    responses = iter([subprocess.CompletedProcess([], 1, '', 'BadWindow (X_QueryTree)'),
+                      subprocess.CompletedProcess([], 1, '', ''),
+                      subprocess.CompletedProcess([], 0, '123\n', ''),
+                      subprocess.CompletedProcess([], 1, '', 'Cannot open display')])
+    monkeypatch.setattr(subprocess, 'run', lambda *args, **kwargs: next(responses))
+    assert rviz_window('77') == '123'
+    with pytest.raises(pytest.fail.Exception, match='Cannot open display'):
+        rviz_window('77')
 
 
 def test_documented_services_topics_and_introspection(runtime, tmp_path, monkeypatch):
@@ -179,9 +207,8 @@ def test_documented_display_consumes_fake_driver_feedback(runtime, tmp_path):
             # Exercise the documented window close through RViz's File → Quit action.
             started = re.search(r'\[rviz2-\d+\]: process started with pid \[(\d+)\]', log.read_text())
             assert started, log.read_text()
-            windows = cli(['xdotool', 'search', '--all', '--sync', '--onlyvisible',
-                           '--pid', started[1], '--name', 'RViz']).splitlines()
-            cli(['xdotool', 'windowfocus', '--sync', windows[0], 'key', 'ctrl+q'])
+            window = rviz_window(started[1])
+            cli(['xdotool', 'windowfocus', '--sync', window, 'key', 'ctrl+q'])
             try:
                 wait_for(lambda: re.search(r'\[rviz2-\d+\]: process has finished cleanly',
                                            log.read_text()), timeout=10)

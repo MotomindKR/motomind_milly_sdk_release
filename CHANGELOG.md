@@ -2,6 +2,17 @@
 
 사용자에게 영향을 주는 변경 사항을 최신 버전부터 기록합니다.
 
+## 1.4.0
+
+- Teaching SDK 0.1.4에서 `teaching-check-port --port PORT`가 7축의 모델과 위치를 확인합니다. Linux와 macOS에서 권한만 확인하려면 `--access-only`를 붙이세요.
+- `dxl_only.py`와 `milly_teleop.py`가 시작 전에 교시장치 각도를 축별로 표시합니다. 팔 축의 각도가 Milly의 safety 범위 밖이면 Teaching SDK가 토크를 켜지 않고 시작을 막으며, RViz 미리보기는 빨간색으로 알립니다. [시작 전 각도 확인](docs/python_examples.md#시작-전-각도-확인)
+- Ubuntu 22.04 Linux ARM64용 Python SDK를 추가했습니다. SDK와 로봇 모델은 각각 CPython 3.10~3.14 통합 wheel 하나를 사용합니다.
+- macOS 14 이상 Apple Silicon에서 Python SDK와 USB-CAN 연결을 정식 지원합니다. [macOS 설치](docs/INSTALL_MACOS.md)
+- 설치 명령이 CPU에 맞는 Linux wheel과 공통 교시장치 SDK를 선택합니다. [ARM64 설치와 USB-CAN 확인](docs/INSTALL_LINUX_ARM64.md)
+- Ubuntu 22.04 ARM64에 ROS 2 Humble 설치와 재설치 절차를 추가했습니다.
+- JetPack 6에서 지원 USB-CAN 어댑터가 연결되면 `gs_usb` 모듈을 확인하고 누락된 경우에만 설치합니다.
+- 설치 명령이 예제의 모터 상태 창(`--gui=true`)에 필요한 `tkinter`를 확인하고, Ubuntu 기본 Python과 Homebrew Python에 없으면 함께 설치합니다.
+
 ## 1.3.1
 
 - Windows 11 x64에서 Python SDK와 USB-CAN 연결을 정식 지원합니다. 통합 wheel은 CPython 3.10~3.14 x64를 지원합니다.
