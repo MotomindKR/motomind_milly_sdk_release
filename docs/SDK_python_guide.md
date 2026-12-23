@@ -1,6 +1,6 @@
 # Python SDK — 함수별 사용법
 
-[Linux 설치](INSTALL_LINUX_AMD64.md) · [Windows 설치](INSTALL_WINDOWS.md) · [macOS 설치](INSTALL_MACOS.md) · [전체 예제 명령](python_examples.md) · [제품별 설정](profiles.md) · [관절·게인·명령 범위](milly_model.md)
+[Linux AMD64 설치](INSTALL_LINUX_AMD64.md) · [Linux ARM64](INSTALL_LINUX_ARM64.md) · [Windows 설치](INSTALL_WINDOWS.md) · [macOS 설치](INSTALL_MACOS.md) · [전체 예제 명령](python_examples.md) · [제품별 설정](profiles.md) · [관절·게인·명령 범위](milly_model.md)
 각도 rad, 속도 rad/s, 토크 N·m. pose는 base 기준 flange `[x,y,z,roll,pitch,yaw]` (m/rad)입니다.
 같은 로봇에는 제어 프로그램 하나만 실행하세요. 이동 API에는 충돌 검사가 없습니다.
 
@@ -225,6 +225,8 @@ enable 실패 진단은 추가 CAN 요청 없이 캐시에서 모터 ID·관절�
 교시장치 위치는 `TeachingDevice.read_positions()`로 읽으며 단위는 rad, 순서는 1~6축, 그리퍼입니다.
 SDK의 고정 변환과 관절별 범위를 적용합니다. 범위 밖 위치는 최솟값/최댓값으로 제한하며,
 읽기 실패 시 예외를 내고 이전 위치를 다시 반환하지 않습니다.
+제한된 값만 보면 모터 영점이 틀어진 축도 정상으로 보일 수 있습니다. 시작 전 확인에는
+제한 전 각도를 돌려주는 `device.read_unclipped_positions()`를 사용하세요.
 
 ```python
 from motomind_teaching import TeachingDevice
@@ -251,7 +253,7 @@ teleop 시작 보간은 실제 경과시간 3초를 기준으로 끝내고 이�
 ## 10. 그리퍼 USB 카메라 영상
 
 운영체제별 설치 가이드에서 카메라 패키지를 설치하고 release 루트에서 실행하세요.
-[Linux 카메라 설치](INSTALL_LINUX_AMD64.md#python-sdk) · [Windows 카메라 설치](INSTALL_WINDOWS.md#usb-카메라) · [macOS 카메라 설치](INSTALL_MACOS.md#usb-카메라)
+[Linux AMD64 카메라 설치](INSTALL_LINUX_AMD64.md#python-sdk) · [Linux ARM64](INSTALL_LINUX_ARM64.md#python-sdk) · [Windows 카메라 설치](INSTALL_WINDOWS.md#usb-카메라) · [macOS 카메라 설치](INSTALL_MACOS.md#usb-카메라)
 
 ```bash
 # Linux / macOS

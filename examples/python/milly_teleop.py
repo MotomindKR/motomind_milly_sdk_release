@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DXL enable -> Enter -> 3 s Milly interpolation -> teleop -> shutdown.
+"""DXL enable -> check angles, Enter -> 3 s Milly interpolation -> teleop -> shutdown.
 
 Uses one Milly SDK Arm/supervisor and the independent teaching SDK. No ROS.
 Start with similar poses; interpolation does not provide collision checking.
@@ -8,7 +8,7 @@ import math
 import time
 
 from _motion_warmup import prepare_motion_gravity
-from _teaching import ignore_signals, parser, session, setup, wait_for_enter
+from _teaching import ignore_signals, parser, print_angles, session, setup, wait_for_enter
 
 # User-selected MIT follower gains: motion joint_1..6, then gripper.
 # motion.max_vel is for planned moves; it is not a MIT teleop velocity limit.
@@ -67,10 +67,12 @@ def run_teleop(dev, controller, profile, arm_factory, *, rate_hz=30., duration=N
             gravity = prepare_motion_gravity(arm) if gravity_compensation else None
             print('Torque axes:', controller.ids)
             print(f'Milly gravity compensation: {"ON (arm 1-6 only)" if gravity_compensation else "OFF"}; gripper OFF', flush=True)
+            print_angles(controller, arm.get_joint_angles())
             print('Support the teaching device: enabling DXL torque with a 3 s ramp.', flush=True)
             controller.enable()
-            print('Milly positions before enable (rad):', arm.get_joint_angles(), flush=True)
-            confirm(controller, rate_hz)
+            print('Support both devices in similar poses. Enter to start Milly; Ctrl+C to cancel.', flush=True)
+            confirm(controller, controller.step, rate_hz)
+            controller.check_safety()
             # Discard any pre-Enter sample. Never enable Milly after input has failed.
             validate_positions(motors, controller.step())
             enable_attempted = True

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import struct
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 from email.parser import BytesParser
@@ -25,6 +26,12 @@ WINDOWS_PYTHON = '>=3.10,<3.15'
 UNIX_ABIS = tuple(f'cp3{minor}' for minor in range(10, 15))
 LINUX_WHEEL_TAG = f"{'.'.join(UNIX_ABIS)}-{'.'.join(UNIX_ABIS)}-linux_x86_64"
 LINUX_EXTENSIONS = tuple(f'.cpython-{abi[2:]}-x86_64-linux-gnu.so' for abi in UNIX_ABIS)
+LINUX_ARM64_PLATFORM = 'manylinux_2_28_aarch64'
+LINUX_ARM64_WHEEL_TAG = f"{'.'.join(UNIX_ABIS)}-{'.'.join(UNIX_ABIS)}-{LINUX_ARM64_PLATFORM}"
+LINUX_ARM64_EXTENSIONS = tuple(f'.cpython-{abi[2:]}-aarch64-linux-gnu.so' for abi in UNIX_ABIS)
+ELF64_LE = b'\x7fELF\x02\x01\x01'
+ET_DYN = 3
+EM_AARCH64 = 183
 MACOS_WHEEL_TAG = f"{'.'.join(UNIX_ABIS)}-{'.'.join(UNIX_ABIS)}-macosx_14_0_arm64"
 MACOS_EXTENSIONS = tuple(f'.cpython-{abi[2:]}-darwin.so' for abi in UNIX_ABIS)
 TRACKING_NAME = re.compile(
@@ -52,7 +59,7 @@ def verify_no_tracking_tree(root):
                                  for name in (*directories, *files))
 
 
-def verify_compiled_wheel(names, prefix, extensions=('.so',)):
+def verify_compiled_wheel(names, prefix, extensions=('.so',), extra_modules=()):
     verify_no_tracking_paths(names)
     launchers = {'identity', 'monitor', '_isolated_model', '_position_gui_process'}
     allowed = {'__init__.py'} if prefix == 'motomind_milly/' else set()
@@ -64,10 +71,13 @@ def verify_compiled_wheel(names, prefix, extensions=('.so',)):
                               '.lib', '.obj', '.exp', '.pdb')) for n in names), 'build source/artifact leaked'
     modules = ('_core', '_sdk', 'gravity_comp', '_motion_gravity', 'mode_supervisor', 'motion', 'profile',
                '_worker_rpc', *('_compiled_'+n for n in launchers)) if prefix == 'motomind_milly/' else ('__init__', 'calibration')
-    for name in modules:
+    for name in (*modules, *extra_modules):
         for extension in extensions:
-            assert any(n.startswith(prefix+name+'.') and n.endswith(extension) for n in names), (
-                f'missing compiled module: {name} ({extension})')
+            if extension == '.so':
+                present = any(n.startswith(prefix+name+'.') and n.endswith(extension) for n in names)
+            else:
+                present = prefix+name+extension in names
+            assert present, f'missing compiled module: {name} ({extension})'
 
 
 def verify_windows_tags(archive, info):
@@ -84,12 +94,37 @@ def verify_windows_tags(archive, info):
 
 
 def verify_unix_tags(archive, platform, extensions, label):
-    header = next(name for name in archive.namelist() if name.endswith('.dist-info/WHEEL'))
-    metadata = BytesParser().parsebytes(archive.read(header))
+    headers = [name for name in archive.namelist() if name.endswith('.dist-info/WHEEL')]
+    assert len(headers) == 1, f'expected one {label} WHEEL metadata entry'
+    metadata = BytesParser().parsebytes(archive.read(headers[0]))
     expected = {f'{interpreter}-{abi}-{platform}' for interpreter in UNIX_ABIS for abi in UNIX_ABIS}
-    assert set(metadata.get_all('Tag', [])) == expected, f'{label} wheel tags differ from supported Python versions'
+    tags = metadata.get_all('Tag', [])
+    assert len(tags) == len(expected) and set(tags) == expected, (
+        f'{label} wheel tags differ from supported Python versions')
     assert all(name.endswith(extensions) for name in archive.namelist() if name.endswith('.so')), (
         f'{label} wheel contains an extension with an unexpected ABI suffix')
+    return metadata
+
+
+def verify_linux_arm64(archive):
+    metadata = verify_unix_tags(archive, LINUX_ARM64_PLATFORM, LINUX_ARM64_EXTENSIONS, 'Linux ARM64')
+    assert metadata['Root-Is-Purelib'] == 'false', 'Linux ARM64 wheel requires a native installation'
+    names = archive.namelist()
+    assert len(names) == len(set(names)), 'duplicate paths in Linux ARM64 wheel'
+    native = {name for name in names
+              if name.endswith(('.so', '.pyd', '.dll', '.dylib')) or '.so.' in Path(name).name}
+    assert all(name.endswith(LINUX_ARM64_EXTENSIONS) for name in native), (
+        'Linux ARM64 wheel contains an extension with an unexpected ABI suffix')
+    modules = [{name.removesuffix(extension) for name in native if name.endswith(extension)}
+               for extension in LINUX_ARM64_EXTENSIONS]
+    assert modules[0] and all(group == modules[0] for group in modules), (
+        'Linux ARM64 wheel extension modules differ across CPython ABIs')
+    for name in sorted(native):
+        with archive.open(name) as stream:
+            header = stream.read(64)
+        assert (len(header) == 64 and header.startswith(ELF64_LE)
+                and struct.unpack_from('<HHI', header, 16) == (ET_DYN, EM_AARCH64, 1)), (
+                    f'Linux ARM64 wheel requires a 64-bit AArch64 ELF shared object: {name}')
 
 
 def inspect_windows_requirements(root, artifacts):
@@ -120,6 +155,8 @@ def inspect_windows_requirements(root, artifacts):
 
 
 def inspect(root, version):
+    assert re.fullmatch(r'\d+\.\d+\.\d+', version)
+    release_version = tuple(map(int, version.split('.')))
     notes = root/'RELEASE_NOTES.md'
     if notes.exists():
         assert notes.read_text(encoding='utf-8').splitlines()[:1] == [f'# Milly SDK {version}'], 'release notes version differs from SDK'
@@ -151,21 +188,30 @@ def inspect(root, version):
     calibration_hashes = set()
     profiles = {'MILLY_DEFAULT.yaml', 'MILLY_SAMPLE.yaml', 'milly_canonical.yaml', 'milly_cal.yaml'}
     linux = root/'dist/linux_x86_64'
-    if tuple(map(int, version.split('.'))) >= (1, 3, 0):
+    if release_version >= (1, 3, 0):
         targets = [(linux, LINUX_WHEEL_TAG, LINUX_EXTENSIONS)]
     else:
         targets = [(linux/f'python3.{minor}', f'cp3{minor}-cp3{minor}-linux_x86_64', ('.so',))
                    for minor in range(10, 13)]
+    linux_arm64 = root/'dist/linux_aarch64'
     windows = root/'dist/windows_x86_64'
+    macos = root/'dist/macos_arm64'
+    if release_version >= (1, 4, 0):
+        for folder in (linux_arm64, windows, macos, root/'dist/teaching'):
+            assert folder.is_dir(), f'required release wheel directory is missing: {folder}'
+    if linux_arm64.exists():
+        targets.append((linux_arm64, LINUX_ARM64_WHEEL_TAG, LINUX_ARM64_EXTENSIONS))
     if windows.exists():
         targets.append((windows, WINDOWS_WHEEL_TAG, WINDOWS_EXTENSIONS))
-    macos = root/'dist/macos_arm64'
     if macos.exists():
         targets.append((macos, MACOS_WHEEL_TAG, MACOS_EXTENSIONS))
     for folder, tag, extensions in targets:
         sdks = list(folder.glob(f'motomind_milly_sdk-{version}-*.whl'))
         rms = list(folder.glob(f'motomind_robot_model-*-{tag}.whl'))
         assert len(sdks) == len(rms) == 1, f'expected one wheel of each package: {folder}'
+        if folder == linux_arm64:
+            assert set(folder.rglob('*.whl')) == {sdks[0], rms[0]}, (
+                'expected exactly two Linux ARM64 release wheels')
         for wheel in (sdks[0], rms[0]):
             artifacts[wheel.relative_to(root).as_posix()] = sha(wheel.read_bytes())
             with ZipFile(wheel) as z:
@@ -177,6 +223,10 @@ def inspect(root, version):
                     verify_windows_tags(z, info)
                 if folder == linux:
                     verify_unix_tags(z, 'linux_x86_64', LINUX_EXTENSIONS, 'Linux')
+                if folder == linux_arm64:
+                    package = info['Name'].replace('-', '_')
+                    assert wheel.name == f'{package}-{info["Version"]}-{tag}.whl', wheel.name
+                    verify_linux_arm64(z)
                 if folder == macos:
                     verify_unix_tags(z, 'macosx_14_0_arm64', MACOS_EXTENSIONS, 'macOS')
                 if wheel == rms[0]:
@@ -189,7 +239,9 @@ def inspect(root, version):
                 prefix = 'motomind_milly/'
                 names = set(z.namelist())
                 assert prefix + 'button.py' not in names, 'development button module leaked'
-                verify_compiled_wheel(names, prefix, extensions)
+                extra_modules = ('_diagnostics', '_logging', 'gsusb_transport', '_verified_gsusb',
+                                 '_windows_log_lock') if folder == linux_arm64 else ()
+                verify_compiled_wheel(names, prefix, extensions, extra_modules)
                 if folder == macos:
                     assert all(prefix+'_verified_gsusb'+extension in names for extension in extensions), (
                         'missing compiled macOS gs_usb verification module')
@@ -206,9 +258,9 @@ def inspect(root, version):
                 assert cal['use_calibrated_params'] is True
                 assert cal['provenance']['operator_accepted'] is True
                 assert all(p['mass'] > 0 for p in cal['inertia_params'].values())
-    assert len(versions) == len(models) == len(profile_hashes) == len(calibration_hashes) == 1
     assert versions == {version}, 'SDK metadata version differs from requested release'
-    assert re.fullmatch(r'\d+\.\d+\.\d+', version)
+    assert len(models) == 1, 'robot model versions differ across platforms'
+    assert len(profile_hashes) == len(calibration_hashes) == 1, 'wheel profile or calibration differs across platforms'
     if windows.exists():
         inspect_windows_requirements(root, artifacts)
     teaching = inspect_teaching(root)
@@ -302,6 +354,16 @@ def verify_manifest(root, saved):
                          'scripts/ci/windows_runtime.py', 'scripts/ci/check_windows_clean.py'})
     if (root/'dist/macos_arm64').exists():
         required.add(guide_prefix + 'INSTALL_MACOS.md')
+    if (root/'dist/linux_aarch64').exists():
+        required.update({'docs/INSTALL_LINUX_ARM64.md', 'scripts/list_can_interfaces.py',
+                         'scripts/setup_gs_usb.sh', 'scripts/ci/test_gs_usb.py',
+                         'scripts/ci/check_linux_can.py',
+                         'scripts/ci/run_linux_can.sh', 'scripts/ci/virtual_robot.py',
+                         'scripts/ci/virtual_feedback.py'})
+    if tuple(map(int, saved['sdk_version'].split('.'))) >= (1, 4, 0):
+        required.update(f'scripts/ci/{name}' for name in (
+            'test_teaching_port.py', 'virtual_teaching.py', 'run_clean_install.sh',
+            'check_ros_bringup.py', 'run_ros_bringup.sh'))
     if guide_prefix:
         required.update({
             'scripts/setup_ros_jazzy.sh', 'scripts/setup_ros_linux.sh',

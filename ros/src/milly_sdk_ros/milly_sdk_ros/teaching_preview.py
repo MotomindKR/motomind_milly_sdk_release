@@ -58,6 +58,8 @@ class TeachingPreview(Node):
                 raise ValueError("profile joint_names must be joint_1..joint_6, gripper in that order")
             if fake and port:
                 raise ValueError("fake:=true cannot be combined with a real port")
+            from motomind_teaching.feedback import TeleopFeedback
+            self._policy = TeleopFeedback(data)
             from motomind_teaching.serial_access import DEFAULT_PORT
             port = port or ("" if fake else DEFAULT_PORT)
             self._factory = lambda: device_factory(port, profile, fake=fake, read_timeout_s=timeout)
@@ -100,7 +102,8 @@ class TeachingPreview(Node):
             if self.device is None:
                 self.device = self._factory()
                 self.device.open()
-            positions = tuple(self.device.read_positions())
+            angles = self.device.read_unclipped_positions()
+            positions = self.device.mapping.clip(angles)
             if len(positions) != 7 or not all(math.isfinite(x) for x in positions):
                 raise ValueError("expected seven finite mapped positions")
             fingers = self._gripper.position(positions[6])
@@ -115,7 +118,13 @@ class TeachingPreview(Node):
             display.position = list(positions[:6]) + [fingers, fingers]
             self.mapped.publish(output)
             self.joints.publish(display)
-            self._status("LIVE / gripper estimated", error=False)
+            # Clipping draws a wrong motor zero as a normal pose at the limit.
+            outside = self._policy.outside_safety(angles)
+            if outside:
+                self._status("OUTSIDE SAFETY RANGE " + ", ".join(
+                    f"{JOINTS[i]} {angles[i]:+.2f} rad" for i in outside), error=True)
+            else:
+                self._status("LIVE / gripper estimated", error=False)
         except Exception as exc:
             self.fault = str(exc) or type(exc).__name__
             self.timer.cancel()

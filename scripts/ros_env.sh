@@ -20,6 +20,11 @@ _milly_ros_environment() {
     ubuntu:24.04) distro=jazzy; python_minor=12 ;;
     *) echo 'Requires Ubuntu 22.04 (Humble) or Ubuntu 24.04 (Jazzy).' >&2; return 1 ;;
   esac
+  case "$distro:$(uname -m)" in
+    humble:aarch64|humble:arm64|humble:x86_64|jazzy:x86_64) ;;
+    humble:*) echo 'ROS 2 Humble on Ubuntu 22.04 requires x86_64 or ARM64.' >&2; return 1 ;;
+    jazzy:*) echo 'ROS 2 Jazzy on Ubuntu 24.04 requires x86_64.' >&2; return 1 ;;
+  esac
   underlay="/opt/ros/$distro/setup.bash"
   [[ -z "${ROS_DISTRO:-}" || "$ROS_DISTRO" == "$distro" ]] || { echo 'Open a fresh terminal without another ROS distribution loaded.' >&2; return 1; }
   [[ -f "$underlay" ]] || { echo "ROS 2 $distro is missing." >&2; return 1; }

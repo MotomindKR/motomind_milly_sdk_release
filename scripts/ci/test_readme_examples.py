@@ -164,6 +164,7 @@ def fake_arm_io(monkeypatch, tmp_path):
         can_type = tmp_path / INTERFACE / 'type'
         can_type.parent.mkdir()
         can_type.write_text('280\n', encoding='ascii')
+        (can_type.parent / 'flags').write_text('0x81\n', encoding='ascii')
         monkeypatch.setattr(implementation, 'Path', lambda _: tmp_path)
         monkeypatch.setattr(implementation, 'can_state', lambda _: None)
         monkeypatch.setattr(implementation, 'socket', SimpleNamespace(
@@ -231,6 +232,42 @@ def test_discover_robots(fake_arm_io, monkeypatch, capsys):
     assert not fake_arm_io[0]
     if fake_arm_io[1] is not None:
         assert fake_arm_io[1].requests == [(0, key) for key in BOARD_REPLIES] * 10
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='SocketCAN')
+def test_discover_robots_all_linux_links(fake_arm_io, tmp_path, monkeypatch, capsys):
+    impl = getattr(identity, '_implementation', identity)
+    for name in ('can1', 'can5', 'can17', 'wrist-can', 'eth0'):
+        link = tmp_path / name
+        link.mkdir()
+        (link/'type').write_text('1' if name == 'eth0' else '280')
+        (link/'flags').write_text('0x81')
+    (tmp_path/'can0'/'flags').write_text('0x80')
+    monkeypatch.setattr(impl, 'can_state', lambda name: 'BUS-OFF' if name == 'can5' else None)
+    calls = []
+
+    def read(name, request, response_id, deadline):
+        calls.append(name)
+        if name != 'can1':
+            return BOARD_REPLIES[request][1]
+
+    monkeypatch.setattr(impl, '_timed_read', read)
+    assert load_example('discover_robots', monkeypatch).main() == 0
+    output = capsys.readouterr().out
+    assert 'can0: skipped (DOWN)' in output and 'can5: skipped (BUS-OFF)' in output
+    assert calls == ['can1'] + ['can17']*30 + ['wrist-can']*30
+    assert output.count('PASS (10/10)') == 2 and 'on wrist-can' in output
+    calls.clear()
+    assert load_example('discover_robots', monkeypatch, '--interface', 'can1').main() == 1
+    assert calls == ['can1']
+    assert not fake_arm_io[0]
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='SocketCAN')
+def test_discover_robots_no_active_links(fake_arm_io, tmp_path, monkeypatch, capsys):
+    (tmp_path/'can0'/'flags').write_text('0x80')
+    assert load_example('discover_robots', monkeypatch).main() == 1
+    assert 'no robots found' in capsys.readouterr().out
 
 
 @pytest.mark.parametrize('missing, message, arm_error', [
@@ -311,6 +348,20 @@ def test_motor_state_check(fake_arm_io, monkeypatch, capsys):
     assert len(fake_arm_io[0]) == 1
 
 
+def test_motor_state_check_reads_only_the_chosen_motors(fake_arm_io, monkeypatch, capsys):
+    example = load_example('motor_state_check', monkeypatch, *documented_args('motor_state_check'),
+                           '--motor-ids', '1', '3')
+    assert example.main() == 0
+    output = capsys.readouterr().out
+    assert '[1] pos=' in output and '[3] pos=' in output and '[2] pos=' not in output
+
+
+@pytest.mark.parametrize('name', ['move_j_test', 'move_p_test'])
+def test_max_vel_option_sets_the_motion_speed(fake_arm_io, monkeypatch, capfd, name):
+    run_motion_example(fake_arm_io, monkeypatch, name, 0.2, '--product-id', PRODUCT, '--gui=false', '--max-vel', '0.4')
+    assert '(peak 0.40 rad/s)' in capfd.readouterr().err
+
+
 @pytest.mark.parametrize(('name', 'message', 'wait', 'extra_args'), [
     ('move_j_test', 'zero posture reached', 0.2, ()),
     ('move_p_test', 'zero posture reached', 0.2, ()),
@@ -319,7 +370,14 @@ def test_motor_state_check(fake_arm_io, monkeypatch, capsys):
     ('gravity_float', 'FLOAT (gravity comp ON)', 0.1, ()),
 ])
 def test_headless_motion_example(fake_arm_io, monkeypatch, capsys, name, message, wait, extra_args):
-    example = load_example(name, monkeypatch, *documented_args(name), *extra_args)
+    run_motion_example(fake_arm_io, monkeypatch, name, wait, *documented_args(name), *extra_args)
+    output = capsys.readouterr().out
+    assert message in output and '[stop] SDK shutdown completed' in output
+
+
+def run_motion_example(fake_arm_io, monkeypatch, name, wait, *args):
+    """Stop the example with Ctrl+C once all seven motors receive its commands."""
+    example = load_example(name, monkeypatch, *args)
     monkeypatch.setattr('builtins.input', lambda _: '')
 
     def stop_after_command(seconds):
@@ -341,12 +399,10 @@ def test_headless_motion_example(fake_arm_io, monkeypatch, capsys, name, message
     if name == 'move_mit_test':
         monkeypatch.setattr(example, 'WARMUP_SECONDS', 0.15)
     assert example.main() == 0
-    output = capsys.readouterr().out
-    assert message in output and '[stop] SDK shutdown completed' in output
 
 
 def test_gripper(fake_arm_io, monkeypatch, capsys):
-    example = load_example('gripper_test', monkeypatch, *documented_args('gripper_test'))
+    example = load_example('gripper_test', monkeypatch, *documented_args('gripper_test'), '--joint', 'gripper')
     keys = iter(('o', 's', 'c', 's', 'k', '8 0.3', '1.2', 's', 'q'))
     monkeypatch.setattr('builtins.input', lambda _: next(keys, 'q'))
     assert example.main() == 0
@@ -365,6 +421,8 @@ def test_dxl_only():
                             env=utf8_env(os.environ), encoding='utf-8', capture_output=True, timeout=30)
     assert output.returncode == 0, output.stdout + output.stderr
     assert 'FAKE:' in output.stdout and 'DXL torque OFF; port closed.' in output.stdout
+    angles, torque = output.stdout.index('joint_1     +0.000'), output.stdout.index('Enter to enable DXL torque')
+    assert angles < torque
 
 
 def test_motion_monitor_closes_on_interrupt_before_move(fake_arm_io, monkeypatch, capsys):
@@ -400,6 +458,49 @@ def test_motion_monitor_closes_on_interrupt_before_move(fake_arm_io, monkeypatch
     assert '[stop] SDK shutdown completed' in output and 'zero posture reached' not in output
 
 
+needs_screen = pytest.mark.skipif(
+    sys.platform.startswith('linux') and not os.environ.get('DISPLAY'), reason='needs a display')
+
+
+@needs_screen
+@pytest.mark.parametrize('name', [path.stem for path in sorted(EXAMPLES.glob('*.py'))
+                                  if "'--gui'" in path.read_text(encoding='utf-8').replace('"', "'")])
+def test_example_opens_its_window_by_default(fake_arm_io, monkeypatch, capsys, name):
+    """Without --gui=false a customer gets the real window, not a stand-in."""
+    pytest.importorskip('tkinter')
+    from motomind_milly._position_gui_process import PositionProcessMonitor
+
+    windows, start = [], PositionProcessMonitor.start
+
+    def record(self, *, wait):
+        start(self, wait=wait)  # returns only after Tk has drawn the window
+        assert self._worker.process.poll() is None
+        windows.append(self)
+
+    monkeypatch.setattr(PositionProcessMonitor, 'start', record)
+    wait = 0.1 if name == 'gravity_float' else 0.2
+    run_motion_example(fake_arm_io, monkeypatch, name, wait, '--product-id', PRODUCT)
+    assert '[stop] SDK shutdown completed' in capsys.readouterr().out
+    assert len(windows) == 1 and windows[0]._worker.process.poll() is not None
+
+
+@needs_screen
+def test_camera_preview_shows_real_opencv_window(monkeypatch, tmp_path, capsys):
+    """Only the camera is replaced, by a recorded video."""
+    cv2 = pytest.importorskip('cv2')
+    import numpy as np
+
+    video = tmp_path/'camera.avi'
+    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*'MJPG'), 30, (64, 48))
+    for shade in range(2000):
+        writer.write(np.full((48, 64, 3), shade % 256, np.uint8))
+    writer.release()
+    camera = load_example('camera_preview', monkeypatch)
+    options = SimpleNamespace(width=64, height=48, fps=30, duration=0.5)
+    camera.show_preview(cv2, str(video), cv2.CAP_ANY, 'recorded', options)
+    assert '64x48' in capsys.readouterr().out
+
+
 @pytest.mark.parametrize('gravity_enabled', [False, True], ids=['gravity-off', 'gravity-on'])
 def test_milly_teleop(fake_arm_io, monkeypatch, capsys, gravity_enabled):
     from motomind_milly._motion_gravity import MotionGravity
@@ -433,9 +534,37 @@ def test_milly_teleop(fake_arm_io, monkeypatch, capsys, gravity_enabled):
     assert example.main() == 0
     output = capsys.readouterr().out
     assert 'Interpolating' in output and 'Milly shutdown completed.' in output
+    assert output.index('teaching     Milly      diff') < output.index('Enter to start Milly')
     assert 'DXL torque OFF; port closed.' in output
     assert initialization_states == ([mm.MotorManagerState.Idle] if gravity_enabled else [])
     assert len(fake_arm_io[0]) == 1
+
+
+def test_milly_teleop_blocks_teaching_angle_outside_safety(fake_arm_io, monkeypatch, capsys):
+    """Clipping turns a joint one motor turn off into a valid limit command; the SDK must stop it."""
+    example = load_example('milly_teleop', monkeypatch, *documented_args('milly_teleop'), '--duration', '0.1')
+    setup, run_teleop = example.setup, example.run_teleop
+    transports = []
+
+    def one_turn_off(args):
+        dev, controller, profile = setup(args, fake=True)
+        dev._io.positions_raw[0] -= 4096
+        transports.append(dev._io)
+        return dev, controller, profile
+
+    def confirm(*_):
+        pytest.fail('teleop asked to start outside the safety range')
+
+    monkeypatch.setattr(example, 'setup', one_turn_off)
+    monkeypatch.setattr(example, 'run_teleop', lambda *a, **k: run_teleop(*a, confirm=confirm, **k))
+    assert example.main() == 1
+    output = capsys.readouterr().out
+    assert 'ERROR: joint_1 reads -6.28 rad, outside the Milly safety range' in output
+    assert 'Interpolating' not in output
+    [rig] = fake_arm_io[0]
+    assert rig.fake.take_sent_frame() is None  # Milly received no command at all
+    fake_arm_io[0].clear()  # the fixture otherwise requires sent frames
+    assert all(value == 0 for _, address, _, value in transports[0].writes if address == 64)
 
 
 def test_camera_help_without_sdk_or_opencv():
@@ -497,7 +626,7 @@ def test_camera_preview_with_fake_capture(monkeypatch, tmp_path, system):
     camera = load_example('camera_preview', monkeypatch)
     monkeypatch.setattr(camera, 'sys', SimpleNamespace(platform=system, executable=sys.executable,
                                                        stderr=sys.stderr))
-    events = []
+    events, requested = [], {}
 
     def open_capture(source, backend):
         events.append(('open', source, backend))
@@ -505,7 +634,7 @@ def test_camera_preview_with_fake_capture(monkeypatch, tmp_path, system):
 
     capture = SimpleNamespace(
         open=open_capture,
-        set=lambda *_: True, get=lambda *_: 30,
+        set=lambda key, value: requested.update({key: value}) or True, get=lambda *_: 30,
         read=lambda: (True, SimpleNamespace(shape=(720, 1280, 3))),
         release=lambda: events.append(('release',)),
     )
@@ -548,6 +677,21 @@ def test_camera_preview_with_fake_capture(monkeypatch, tmp_path, system):
     assert not events
     monkeypatch.setattr('builtins.input', lambda _: '1')
     assert camera.main(documented_args('camera_preview')) == 0
-    assert camera.main(['--device', selection]) == 0
+    assert (requested[3], requested[4], requested[5]) == (1280, 720, 30)
+    assert camera.main(['--device', selection, '--width', '640', '--height', '480', '--fps', '15']) == 0
+    assert (requested[3], requested[4], requested[5]) == (640, 480, 15)
     expected = [('open', source, backend), ('frame',), ('release',), ('close-window',)]
     assert events == expected * 2
+
+
+def test_virtual_robot_feedback():
+    from motomind_milly import profile
+    from virtual_feedback import check_motor_feedback
+
+    config, _ = profile.load_robot_profile('MILLY_CI')
+    rig = _core.build_fake_rig(config.motors)
+    assert rig.manager.open()
+    try:
+        check_motor_feedback(rig.manager, rig.fake.push_receive_frame)
+    finally:
+        rig.manager.close()

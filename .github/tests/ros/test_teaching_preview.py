@@ -101,6 +101,21 @@ def test_mapped_pose_and_disconnect_latches_without_writes(runtime):
     assert "injected cable disconnect" in node.fault
 
 
+def test_wrong_motor_zero_is_red_and_names_the_axis_until_corrected(runtime):
+    _, _, devices, messages, until = runtime
+    until(lambda: messages["status_marker"] and "LIVE" in messages["status_marker"][-1].text)
+    assert messages["status_marker"][-1].color.g == 1.0
+    io = devices[0]._io
+    io.positions_raw = [2048 - 4096] + [2048] * 6  # joint_1 reads one full turn off
+    until(lambda: "OUTSIDE SAFETY RANGE joint_1 -6.28 rad" in messages["status_marker"][-1].text)
+    assert messages["status_marker"][-1].color.r == 1.0
+    assert "LIVE" not in messages["status_marker"][-1].text
+    until(lambda: messages["mapped_positions"][-1].position[0] == -2.8)
+    io.positions_raw = [2048, 2100, 2100, 2048, 2048, 2048, 2570]  # normal rest pose, open gripper
+    until(lambda: "LIVE" in messages["status_marker"][-1].text)
+    assert messages["status_marker"][-1].color.g == 1.0
+
+
 def test_initial_failure_publishes_fault_without_zero_pose(runtime):
     node, _, _, messages, until = runtime
     def fail():

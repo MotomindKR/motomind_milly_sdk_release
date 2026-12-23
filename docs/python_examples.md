@@ -1,6 +1,6 @@
 # Python 예제
 
-[Linux 설치 및 CAN 연결](INSTALL_LINUX_AMD64.md#can-연결) · [Windows 설치 및 CAN 연결](INSTALL_WINDOWS.md#can-연결) · [macOS 설치 및 CAN 연결](INSTALL_MACOS.md#usb-can-검색-및-예제)
+[Linux AMD64 설치 및 CAN 연결](INSTALL_LINUX_AMD64.md#can-연결) · [Linux ARM64](INSTALL_LINUX_ARM64.md#can-연결) · [Windows 설치 및 CAN 연결](INSTALL_WINDOWS.md#can-연결) · [macOS 설치 및 CAN 연결](INSTALL_MACOS.md#can-연결)
 
 설치와 CAN 연결을 마친 뒤 release 루트에서 **사용 중인 OS의 명령만 한 줄씩** 실행하세요.
 Linux와 macOS는 `python3`, Windows는 `python`을 사용합니다. SDK를 설치한 Python과 같은지 확인하세요.
@@ -23,11 +23,13 @@ python examples/python/motor_state_check.py --product-id MILLY_ABCD --duration 5
 첫 명령에서 로봇에 각인된 제품 ID와 `Communication check: PASS (10/10)`을 확인한 뒤 두 번째 명령을 실행하세요.
 두 번째 명령은 **모터를 활성화한 뒤** 5초간 피드백을 출력합니다.
 
+Linux에서는 내장·SPI·USB 구분 없이 활성 CAN 인터페이스를 모두 검색합니다. DOWN 상태이거나 CAN 오류 상태인 채널에는 요청을 보내지 않습니다. macOS와 Windows의 기본 검색 대상은 `can0`입니다. 특정 채널만 확인하려면 검색 명령 뒤에 `--interface can4`처럼 지정하세요. 여러 채널은 `--interface can0 --interface can4`처럼 나열할 수 있습니다.
+
 `discover_robots.py`는 채널마다 100ms 간격으로 10회 검사합니다. 한 회에 보드 상태와
 제품 ID 페이지 5·6을 각각 한 번씩 요청하며 세 응답을 모두 받는 제한 시간이 100ms입니다.
 처음부터 보드 상태 응답이 없으면 빈 채널 보호를 위해 한 번만 요청하고 중단합니다.
 응답 시간은 성공한 회차의 최솟값·평균·최댓값이며 Python 시작과 USB 초기화는 제외합니다.
-모든 지정 채널에서 각 채널의 ID가 10회 모두 동일하면 종료 코드 `0`, 그 외에는 `1`입니다.
+Linux 전체 검색에서는 처음부터 보드 응답이 없는 빈 채널을 건너뜁니다. 하나 이상의 보드가 응답하고 응답한 보드마다 10회 모두 같은 ID가 확인돼야 성공합니다. 검색 중 통신 오류가 나거나 응답한 보드의 검증이 실패하면 종료 코드는 `1`입니다. 채널을 직접 지정하면 지정한 채널이 모두 통과해야 합니다.
 검사에 실패하면 연결 상태와 아래 원인을 확인하세요.
 
 | 검색 메시지 | 의미 |
@@ -102,6 +104,7 @@ python examples/python/gripper_test.py --product-id MILLY_ABCD
 입력: `o` 열기 · `c` 닫기 · 숫자 위치(rad) · `k` 게인 · `s` 상태 · `q` 종료.
 
 `--gui=true`: ROS2와 같은 버튼 없는 모터 조회 GUI. 위치·속도·토크·온도·fault·수신 상태를 표시합니다.
+SSH처럼 화면이 없는 환경에서는 `--gui=false`로 실행하세요.
 GUI 창을 닫아도 제어는 유지됩니다. 로봇 종료는 예제 터미널에서 Ctrl+C로 진행합니다.
 Enter 입력 전에도 Ctrl+C로 종료할 수 있습니다. `[stop] SDK shutdown completed`와 셸 프롬프트 복귀를 확인한 뒤 다른 예제를 실행하세요. Ctrl+Z는 종료가 아닌 일시 정지입니다.
 1.0.6부터 shutdown은 Fault 후에도 약 10초 동안 `kd`를 0으로 낮춘 뒤 CAN을 정리합니다. 완료될 때까지 팔을 지지하거나 거치하세요. Fault/전자식 정지 자체는 shutdown 전까지 damping latch를 유지합니다.
@@ -114,9 +117,9 @@ Enter 입력 전에도 Ctrl+C로 종료할 수 있습니다. `[stop] SDK shutdow
 교시장치만 사용할 때는 Teaching SDK만 설치합니다.
 Milly teleop은 Milly SDK와 Teaching SDK가 모두 필요합니다.
 
-[Linux 교시장치 설치 및 포트 확인](INSTALL_LINUX_AMD64.md#교시장치) · [Windows 교시장치 설치 및 포트 확인](INSTALL_WINDOWS.md#교시장치) · [macOS 교시장치 포트 확인](INSTALL_MACOS.md#교시장치)
+[Linux AMD64 교시장치 설치 및 포트 확인](INSTALL_LINUX_AMD64.md#교시장치) · [Linux ARM64](INSTALL_LINUX_ARM64.md#교시장치) · [Windows 교시장치 설치 및 포트 확인](INSTALL_WINDOWS.md#교시장치) · [macOS 교시장치 포트 확인](INSTALL_MACOS.md#교시장치)
 
-포트가 여러 개면 USB 연결 전후의 목록을 비교하세요.
+같은 이름의 포트가 여러 개면 USB 연결 전후의 목록과 `SER=` 값을 비교하세요. 교시장치 전원을 켜고 해당 포트를 사용하는 프로그램을 종료하세요.
 
 두 예제는 좌우 구분 없이 `configs/teleoperation_tool_setting_example.json`을 같은 폴더에서 읽습니다.
 배열은 1–6축, 그리퍼 순서(ID 40–46)이며 사용자 설정은 세 항목입니다.
@@ -132,22 +135,32 @@ Milly teleop은 Milly SDK와 Teaching SDK가 모두 필요합니다.
 팔 축의 출력 범위 초과 시 기존 5배 복원 게인을 적용하므로, 설정값 150에서는 750이 전송됩니다.
 `--profile my_teaching.json`으로 수정한 JSON을 지정할 수 있습니다.
 
-**`PORT` 예시** · Windows `COM4` · Linux `/dev/ttyACM0` · macOS `/dev/cu.wchusbserialXXXXXXXXXXX`
+| OS | `PORT` 예시 | 정상 출력 예시 |
+| --- | --- | --- |
+| Linux | `/dev/ttyACM0` | `DXL 7/7 OK on /dev/ttyACM0 (IDs: 40, 41, 42, 43, 44, 45, 46)` |
+| Windows | `COM1` | `DXL 7/7 OK on COM1 (IDs: 40, 41, 42, 43, 44, 45, 46)` |
+| macOS | `/dev/cu.usbserial-1234` | `DXL 7/7 OK on /dev/cu.usbserial-1234 (IDs: 40, 41, 42, 43, 44, 45, 46)` |
 
-1번에서 확인한 교시장치 포트를 2~4번의 `PORT` 자리에 넣으세요.
+1번에서 찾은 포트를 2번의 `PORT`에 넣으세요. 2번은 지정한 포트에서 ID 40~46의 모델과 위치를 읽고 포트를 닫습니다. 토크와 모터 설정은 바꾸지 않습니다.
+`DXL 7/7 OK`가 표시되면 3~5번 중 실행할 예제에 같은 포트를 사용하세요.
+
+`teaching-check-port --port PORT`도 같은 검사입니다. 아래 명령은 설치 직후 실행 파일 경로가 `PATH`에 없어도 사용할 수 있습니다.
 
 ```bash
 # Linux / macOS
 # 1. 교시장치 포트 확인
 python3 -m serial.tools.list_ports -v
 
-# 2. DXL만: Enter → 선택 축 토크 ON 및 3초 ramp → 위치 출력 → Ctrl+C로 OFF
+# 2. 교시장치 7축 확인 (토크 변경 없음)
+python3 -m motomind_teaching.check_port --port PORT
+
+# 3. DXL만: 각도 확인 → Enter → 선택 축 토크 ON 및 3초 ramp → 위치 출력 → Ctrl+C로 OFF
 python3 examples/python/dxl_only.py --port PORT
 
-# 3. DXL 토크 ON → Enter → Milly HOLD → 3초 보간 → teleop → Ctrl+C shutdown
+# 4. 각도 확인 → DXL 토크 ON → Enter → Milly HOLD → 3초 보간 → teleop → Ctrl+C shutdown
 python3 examples/python/milly_teleop.py --product-id MILLY_ABCD --port PORT
 
-# 4. 중력보상 ON: 팔 1~6축만 적용, 그리퍼 OFF
+# 5. 중력보상 ON: 팔 1~6축만 적용, 그리퍼 OFF
 python3 examples/python/milly_teleop.py --product-id MILLY_ABCD --port PORT --gravity-compensation
 ```
 
@@ -156,15 +169,44 @@ python3 examples/python/milly_teleop.py --product-id MILLY_ABCD --port PORT --gr
 # 1. 교시장치 포트 확인
 python -m serial.tools.list_ports -v
 
-# 2. DXL만: Enter → 선택 축 토크 ON 및 3초 ramp → 위치 출력 → Ctrl+C로 OFF
+# 2. 교시장치 7축 확인 (토크 변경 없음)
+python -m motomind_teaching.check_port --port PORT
+
+# 3. DXL만: 각도 확인 → Enter → 선택 축 토크 ON 및 3초 ramp → 위치 출력 → Ctrl+C로 OFF
 python examples/python/dxl_only.py --port PORT
 
-# 3. DXL 토크 ON → Enter → Milly HOLD → 3초 보간 → teleop → Ctrl+C shutdown
+# 4. 각도 확인 → DXL 토크 ON → Enter → Milly HOLD → 3초 보간 → teleop → Ctrl+C shutdown
 python examples/python/milly_teleop.py --product-id MILLY_ABCD --port PORT
 
-# 4. 중력보상 ON: 팔 1~6축만 적용, 그리퍼 OFF
+# 5. 중력보상 ON: 팔 1~6축만 적용, 그리퍼 OFF
 python examples/python/milly_teleop.py --product-id MILLY_ABCD --port PORT --gravity-compensation
 ```
+
+### 시작 전 각도 확인
+
+**두 예제 모두 Enter를 누르기 전에 화면의 각도가 교시장치의 실제 자세와 같은지 확인하세요.**
+한 축이라도 다르면 Enter를 누르지 말고 Ctrl+C로 종료하세요. teleop을 시작하면 Milly가 화면에 표시된 `teaching` 각도로 움직입니다.
+
+```text
+Check the angles (rad) before you start:
+  axis      teaching     Milly      diff
+  joint_1     +0.012    +0.004    +0.008
+  joint_2     -0.031    -0.020    -0.011
+  joint_3     -0.018    -0.025    +0.007
+  joint_4     +1.000    +0.100    +0.900  <-- different pose
+  joint_5     -0.011    +0.002    -0.013
+  joint_6     -0.029    +0.001    -0.030
+  gripper     +0.210    +0.000    +0.210
+Each angle must match the real pose of the teaching device. If one looks wrong, press Ctrl+C.
+Now J1 +0.01 J2 -0.03 J3 -0.02 J4 +1.00 J5 -0.01 J6 -0.03 G +0.21
+```
+
+- `dxl_only.py`는 `teaching` 열만 표시합니다.
+- 터미널에서는 마지막 `Now` 줄이 계속 갱신됩니다. 각 축을 조금씩 움직여 해당 값이 함께 바뀌는지 확인하세요.
+- `<-- different pose`: Milly와 0.5 rad(약 29°) 넘게 다릅니다. 시작할 수 있으며, 3초 동안 이 차이만큼 움직입니다.
+- `<-- outside safety range` 또는 `Now` 줄의 `!`: 팔 축의 각도가 Milly의 safety 범위 밖입니다. SDK가 토크를 켜지 않고 시작을 막습니다. 해당 축을 범위 안으로 움직인 뒤 다시 실행하세요.
+
+각도가 실제 자세와 다르면 모터 영점이 틀어진 상태입니다. 교시장치 사용을 멈추고 MOTOMIND에 문의하세요.
 
 위치 변환과 관절별 출력 범위는 SDK 내부에서 관리하며 JSON에서 수정하지 않습니다.
 Milly는 Python SDK `move_mit()`로 제어합니다. 팔 6축 KP는 `[30,30,30,15,15,5]`,
@@ -194,7 +236,7 @@ Enter 대기 중에도 DXL을 계속 읽으며, 통신 실패는 시작 취소 �
 ## 그리퍼 USB 카메라 — 실시간 영상
 
 카메라 USB를 연결하고 데스크톱에서 실행합니다. 로봇·CAN·ROS 연결 없이 카메라만 확인할 수 있습니다.
-최초 실행 전에 해당 운영체제 안내를 따르세요. [Linux](INSTALL_LINUX_AMD64.md#usb-카메라) · [Windows](INSTALL_WINDOWS.md#usb-카메라) · [macOS](INSTALL_MACOS.md#usb-카메라)
+최초 실행 전에 해당 운영체제 안내를 따르세요. [Linux AMD64](INSTALL_LINUX_AMD64.md#usb-카메라) · [Linux ARM64](INSTALL_LINUX_ARM64.md#usb-카메라) · [Windows](INSTALL_WINDOWS.md#usb-카메라) · [macOS](INSTALL_MACOS.md#usb-카메라)
 
 ```bash
 # Linux / macOS
@@ -228,7 +270,7 @@ python3 examples/python/camera_preview.py \
 
 ### 문제 해결
 
-- Linux에서 `/dev/video*`에 `Permission denied`가 표시되면 [카메라 권한 설정](INSTALL_LINUX_AMD64.md#usb-카메라)을 확인하세요. 교시장치에는 `dialout`, 카메라에는 `video` 그룹을 사용합니다.
+- Linux에서 `/dev/video*`에 `Permission denied`가 표시되면 카메라 권한 설정([AMD64](INSTALL_LINUX_AMD64.md#usb-카메라) · [ARM64](INSTALL_LINUX_ARM64.md#usb-카메라))을 확인하세요. 교시장치에는 `dialout`, 카메라에는 `video` 그룹을 사용합니다.
 - 영상 입력 장치가 없으면 USB 연결을 확인하고 `--list`로 다시 조회하세요.
 - 카메라를 사용 중인 브라우저나 영상회의 앱을 닫으세요.
 - 영상 창을 열려면 데스크톱 터미널에서 GUI 지원 `opencv-python`을 사용하세요.

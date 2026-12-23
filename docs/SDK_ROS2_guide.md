@@ -1,6 +1,6 @@
 # ROS2 가이드
 
-Milly ROS 2 인터페이스는 Ubuntu x86_64에 배포합니다. Windows와 macOS에서는 Python SDK를 사용하세요. [Windows 설치](INSTALL_WINDOWS.md) · [macOS 설치](INSTALL_MACOS.md)
+Milly ROS 2 인터페이스는 Ubuntu에서 사용할 수 있습니다. Windows와 macOS에서는 Python SDK를 사용하세요. [Windows 설치](INSTALL_WINDOWS.md) · [macOS 설치](INSTALL_MACOS.md)
 명령은 **release 루트** 기준입니다. `MILLY_ABCD`를 실제 제품 ID로 바꾸세요.
 같은 로봇에는 제어 프로그램 하나만 실행하세요. move_j·move_p·MIT는 충돌 검사를 하지 않습니다.
 
@@ -10,13 +10,13 @@ Milly ROS 2 인터페이스는 Ubuntu x86_64에 배포합니다. Windows와 macO
 
 Ubuntu에 대응하는 ROS 2를 먼저 설치하고 새 Bash 터미널에서 진행합니다. Milly 설치 스크립트는 이미 설치된 ROS 2 환경에 SDK와 ROS 패키지를 추가합니다.
 
-| Ubuntu x86_64 | ROS 2 / 시스템 Python | ROS 2 설치 안내 |
+| Ubuntu / CPU | ROS 2 / 시스템 Python | ROS 2 설치 안내 |
 | --- | --- | --- |
-| 22.04 LTS | Humble / 3.10 | [Humble Ubuntu DEB 설치](https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html) |
-| 24.04 LTS | Jazzy / 3.12 | [Jazzy Ubuntu DEB 설치](https://docs.ros.org/en/jazzy/Installation/Ubuntu-Install-Debs.html) |
+| 22.04 LTS · x86_64, ARM64 | Humble / 3.10 | [Humble Ubuntu DEB 설치](https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html) |
+| 24.04 LTS · x86_64 | Jazzy / 3.12 | [Jazzy Ubuntu DEB 설치](https://docs.ros.org/en/jazzy/Installation/Ubuntu-Install-Debs.html) |
 
 Python SDK용 venv·Conda는 활성화하지 않습니다. Git으로 받았다면 먼저
-[Git LFS 모델 다운로드](INSTALL_LINUX_AMD64.md)를 완료하세요.
+[AMD64 설치 안내](INSTALL_LINUX_AMD64.md) 또는 [ARM64 설치 안내](INSTALL_LINUX_ARM64.md)에 따라 Git LFS 모델을 내려받으세요.
 
 ```bash
 # Ubuntu 22.04 / Humble
@@ -28,9 +28,9 @@ bash scripts/setup_ros_humble.sh
 bash scripts/setup_ros_jazzy.sh
 ```
 
-설치 스크립트는 시스템 Python의 사용자 경로에 SDK를 설치한 뒤 ROS 빌드와 설치 검사를 진행합니다. [CAN 설정](INSTALL_LINUX_AMD64.md#can-연결)
+설치 스크립트는 시스템 Python의 사용자 경로에 SDK를 설치한 뒤 ROS 빌드와 설치 검사를 진행합니다. [AMD64 CAN 설정](INSTALL_LINUX_AMD64.md#can-연결) · [ARM64 CAN 설정](INSTALL_LINUX_ARM64.md#can-연결)
 
-제품 ID 확인 — CAN 설정 후, 드라이버 실행 전:
+CAN 설정 후 드라이버를 실행하기 전에 제품 ID를 확인하세요. `can0`을 실제 연결한 인터페이스 이름으로 바꾸세요. 활성 채널을 모두 검색하려면 `--interface can0`을 생략하세요.
 
 ```bash
 source scripts/ros_env.sh
@@ -285,6 +285,9 @@ ls /dev/tty* | grep -E '/dev/tty(USB|ACM)[0-9]+$'
 ros2 launch milly_sdk_description teaching_preview.launch.py \
   profile:="$PWD/examples/python/configs/teleoperation_tool_setting_example.json" port:=/dev/ttyACM0
 ```
+
+RViz의 자세가 교시장치의 실제 자세와 같은지 축마다 확인하세요.
+정상이면 초록색 `LIVE`가 표시됩니다. 빨간색 `OUTSIDE SAFETY RANGE`와 축 이름이 나오면 그 축의 실제 각도는 Milly의 safety 범위 밖이며, 화면에는 범위 끝값으로 그려집니다. [각도 확인 방법](python_examples.md#시작-전-각도-확인)
 
 USB 권한 설정은 [교시장치 예제 안내](python_examples.md)를 따릅니다.
 통신이 끊기면 위치 출력을 중단하고 상태에 오류를 표시하며 자동 재연결하지 않습니다.

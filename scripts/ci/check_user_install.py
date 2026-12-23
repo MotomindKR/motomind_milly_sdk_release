@@ -10,9 +10,19 @@ import subprocess
 import sys
 import tempfile
 import time
+from xml.etree import ElementTree
 
-from documented_cli import BREAK, ROOT, check_examples, check_launcher, install_commands, launcher, utf8_env
+from documented_cli import (BREAK, ROOT, check_examples, check_launcher, guide_apt, install_commands,
+                            launcher, utf8_env)
 from windows_runtime import check_wheels
+
+
+def refuse_skipped_tests(report):
+    """Everything is installed in the clean run, so a skipped test would hide a missing check."""
+    skipped = [case.get('name') for case in ElementTree.parse(report).iter('testcase')
+               if case.find('skipped') is not None]
+    if skipped:
+        raise RuntimeError(f'Skipped on a complete install: {skipped}')
 
 
 @contextmanager
@@ -40,24 +50,41 @@ def check_can_setup(root, env, commands):
         for name in ('sudo', 'ip'):
             command = directory / name
             command.write_text('#!/bin/sh\nprintf "%s\\n" "${0##*/} $*" >> "$CAN_TEST_LOG"\n'
+                               'if [ "$1" = "-o" ]; then echo "link/${CAN_TEST_KIND:-can}"; exit 0; fi\n'
                                'exit "${CAN_TEST_EXIT:-0}"\n')
             command.chmod(0o755)
         fake_env = {**env, 'PATH': f"{directory}:{env['PATH']}", 'CAN_TEST_LOG': str(log)}
-        script = commands['can']
+        iface = 'arm-left' if 'can_list' in commands else 'can0'
+        script = tuple(iface if s == 'CAN_IF' else s for s in commands['can'])
         subprocess.run(script, cwd=root, env=fake_env, check=True)
-        subprocess.run(commands['can_status'], cwd=root, env=fake_env, check=True)
-        assert log.read_text().splitlines() == [
-            'sudo ip link set can0 down',
-            'sudo ip link set can0 txqueuelen 10000',
-            'sudo ip link set can0 type can bitrate 1000000',
-            'sudo ip link set up can0',
-            'ip link show can0', 'ip -details link show can0',
+        expected = [
+            f'ip -o link show dev {iface} type can',
+            f'sudo ip link set dev {iface} down',
+            f'sudo ip link set dev {iface} txqueuelen 10000',
+            f'sudo ip link set dev {iface} type can bitrate 1000000',
+            f'sudo ip link set dev {iface} up',
+            f'ip link show dev {iface}',
         ]
+        if 'can_status' in commands:
+            subprocess.run(commands['can_status'], cwd=root, env=fake_env, check=True)
+            expected.append(f'ip -details link show {iface}')
+        assert log.read_text().splitlines() == expected
         log.write_text('')
         failure = subprocess.run(script, cwd=root, env={**fake_env, 'CAN_TEST_EXIT': '1'},
                                  encoding='utf-8', capture_output=True)
         assert failure.returncode == 1 and 'Set DONE' not in failure.stdout
-        assert log.read_text().splitlines() == ['sudo ip link set can0 down']
+        assert log.read_text().splitlines() == [f'ip -o link show dev {iface} type can',
+                                               f'sudo ip link set dev {iface} down']
+        log.write_text('')
+        wrong_type = subprocess.run(script, cwd=root, env={**fake_env, 'CAN_TEST_KIND': 'ether'},
+                                    capture_output=True)
+        assert wrong_type.returncode == 2
+        assert log.read_text().splitlines() == [f'ip -o link show dev {iface} type can']
+        for name in ('', '--help', 'can0 up', 'can1;'):
+            log.write_text('')
+            result = subprocess.run(['bash', 'scripts/set_can_interface.sh', name],
+                                    cwd=root, env=fake_env, capture_output=True)
+            assert result.returncode == 2 and not log.read_text()
 
 
 def check_install(root, env, commands, args):
@@ -74,7 +101,7 @@ def check_install(root, env, commands, args):
             wheel, = (root / 'dist/teaching').glob('*.whl')
             argv = (*argv[:-1], str(wheel))
         print('INSTALL:', *commands[key], flush=True)
-        subprocess.run(argv, cwd=root, env=target, check=True, timeout=300)
+        subprocess.run(argv, cwd=root, env=target, check=True, timeout=600)
 
     def run(*args):
         subprocess.run([python, *map(str, args)], cwd=root, env=env, check=True)
@@ -83,6 +110,18 @@ def check_install(root, env, commands, args):
         return subprocess.run([python, '-m', 'pip', 'check'],
                               cwd=root, env=env, encoding='utf-8', stdout=subprocess.PIPE)
 
+    # With sudo (run_clean_install.sh), system packages come only from the guide and the installer.
+    clean = args.distro and shutil.which('sudo')
+
+    def documented_apt(section):
+        if not clean:
+            return
+        release = platform.freedesktop_os_release()['VERSION_ID']
+        for command in guide_apt(root, section, release, machine=platform.machine()):
+            print('INSTALL:', *command, flush=True)
+            subprocess.run(command, check=True, timeout=600)
+
+    documented_apt('Python SDK')
     baseline = pip_check()
     if baseline.returncode not in (0, 1) or not baseline.stdout:
         baseline.check_returncode()
@@ -110,6 +149,8 @@ assert path.name == '_core' + EXTENSION_SUFFIXES[0], path
 assert path.is_relative_to(Path(site.getusersitepackages()).resolve()), path
 print(f'Native core loaded directly: {path}')
 """)
+    if sys.platform != 'linux' or clean:
+        run('-c', 'import tkinter')  # added by the installer when this Python lacks it
     check_dependencies()
     run('-c', """
 from pathlib import Path
@@ -125,21 +166,38 @@ for module in (sdk, model, teaching, pinocchio):
 print(sdk.__version__, model.__version__)
 """)
 
+    if sys.platform == 'linux':
+        # Construct the native SocketCAN transport without opening an interface.
+        run('-c', 'from motomind_milly import _core, profile; '
+            'config, _ = profile.load_robot_profile("MILLY_CI"); '
+            '_core.make_motor_manager(config); print("SocketCAN manager OK (unopened)")')
+        if args.distro and 'can_devices' in commands:
+            documented('can_devices')
+            if not shutil.which('lsusb'):
+                raise RuntimeError('ARM64 USB diagnostics require usbutils')
+        if 'can_list' in commands and not args.source:
+            documented('can_list')
+            run(*commands['can_watch'][1:], '--help')
     check_examples(root, env, isolated_linux=args.distro)
+    # Verify the installed console executable even if the user scripts directory is off PATH.
+    script_path = ('import sysconfig; '
+                   'print(sysconfig.get_path("scripts", scheme=sysconfig.get_preferred_scheme("user")))')
+    scripts = subprocess.check_output([python, '-c', script_path], env=env, encoding='utf-8').strip()
+    cli = Path(scripts) / ('teaching-check-port.exe' if sys.platform == 'win32' else 'teaching-check-port')
+    subprocess.run([cli, '--help'], cwd=root, env=env, check=True, timeout=15)
+    if sys.platform != 'win32':
+        master, client = os.openpty()
+        try:
+            # Never send a DXL packet to a machine's real serial devices.
+            port = os.ttyname(client)
+            run(*commands['port_access'][1:-1], port)
+            subprocess.run([cli, '--access-only', '--port', port], cwd=root, env=env, check=True, timeout=15)
+        finally:
+            os.close(client)
+            os.close(master)
     if not args.quick:
-        if sys.platform == 'linux':
-            port, client = os.openpty()
-            try:
-                # Fresh terminals may need the documented user bin directory on PATH.
-                bin_dir = Path(env['PYTHONUSERBASE']) / 'bin'
-                with_bin = {**env, 'PATH': f"{bin_dir}{os.pathsep}{env['PATH']}"}
-                subprocess.run([*commands['port_check'][:-1], os.ttyname(client)],
-                               cwd=root, env=with_bin, check=True)
-            finally:
-                os.close(client)
-                os.close(port)
-            if not args.source:
-                check_can_setup(root, env, commands)
+        if sys.platform == 'linux' and not args.source:
+            check_can_setup(root, env, commands)
         documented('sdk')
         check_dependencies()
         if 'teaching' in commands:
@@ -147,6 +205,7 @@ print(sdk.__version__, model.__version__)
                 teaching = {**env, 'PYTHONUSERBASE': base}
                 documented('teaching', target=teaching)
                 subprocess.run([python, '-c', 'import motomind_teaching'], env=teaching, check=True)
+        documented_apt('USB 카메라')
         documented('camera')
         check_dependencies()
         run('-c', 'import cv2; print(cv2.__version__)')
@@ -158,10 +217,23 @@ print(sdk.__version__, model.__version__)
         env['PIP_BREAK_SYSTEM_PACKAGES'] = '1'
     run('-m', 'pip', 'install', '--user', '--only-binary=:all:', 'pytest>=7,<9')
     env['PYTEST_DISABLE_PLUGIN_AUTOLOAD'] = '1'
-    tests = ['scripts/ci/test_readme_examples.py', 'scripts/ci/test_python_guide.py']
+    tests = ['scripts/ci/test_readme_examples.py', 'scripts/ci/test_python_guide.py',
+             'scripts/ci/test_teaching_port.py']
+    if 'gs_usb' in commands and not args.quick:
+        tests.append('scripts/ci/test_gs_usb.py')
     if args.quick:
-        tests += ['-k', 'test_discover_robots or test_dxl_only or test_milly_teleop or test_camera_linux_access']
-    run('-m', 'pytest', '-q', '-p', 'no:cacheprovider', *tests)
+        tests += ['-k', 'test_virtual_robot_feedback or test_discover_robots or test_dxl_only or test_teaching_port or test_milly_teleop or test_camera_linux_access']
+    screen = []
+    if clean:
+        # A virtual screen brings its own libraries, so add it only after every documented step.
+        subprocess.run(['sudo', 'env', 'DEBIAN_FRONTEND=noninteractive',
+                        'apt-get', 'install', '-y', 'xvfb', 'xauth'], check=True)
+        screen = ['xvfb-run', '-a']
+    report = Path(env['PYTHONUSERBASE'])/'pytest.xml'
+    subprocess.run([*screen, python, '-m', 'pytest', '-q', '-rs', '-p', 'no:cacheprovider',
+                    f'--junitxml={report}', *tests], cwd=root, env=env, check=True)
+    if clean:
+        refuse_skipped_tests(report)
 
 
 def main():
@@ -184,7 +256,7 @@ def main():
             raise SystemExit('Expected Ubuntu system python3, without a python command')
     if sys.platform == 'win32':
         check_wheels((ROOT/'dist/windows_x86_64').glob('*.whl'))
-    commands = install_commands(ROOT, sys.platform, ubuntu)
+    commands = install_commands(ROOT, sys.platform, ubuntu, machine=platform.machine())
     with disposable_site('milly-user-site-') as user_base:
         env = utf8_env(os.environ)
         for key in ('PYTHONNOUSERSITE', 'PYTHONPATH', 'PIP_BREAK_SYSTEM_PACKAGES'):
